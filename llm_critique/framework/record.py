@@ -1,0 +1,127 @@
+"""Typed results: agent contributions, events and the decision record every flow returns."""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+
+from pydantic import BaseModel, Field
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class Contribution(BaseModel):
+    """One agent call and what came back."""
+
+    agent: str
+    persona: Optional[str] = None
+    role: str = ""
+    model: str
+    step: str
+    primitive: str
+    iteration: Optional[int] = None
+    status: str = "ok"  # ok | error | skipped
+    text: str = ""
+    recommendation: Optional[str] = None
+    confidence: Optional[float] = None
+    score: Optional[float] = None
+    vote: Optional[str] = None
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: Optional[float] = 0.0
+    duration_ms: float = 0.0
+    error: Optional[str] = None
+
+
+class Event(BaseModel):
+    type: str
+    run_id: str
+    ts: str = Field(default_factory=utc_now)
+    data: Dict[str, Any] = Field(default_factory=dict)
+
+
+class Position(BaseModel):
+    agent: str
+    persona: Optional[str] = None
+    model: str
+    recommendation: Optional[str] = None
+    confidence: Optional[float] = None
+    score: Optional[float] = None
+
+
+class VoteResult(BaseModel):
+    options: List[str]
+    method: str
+    tally: Dict[str, float]
+    winner: Optional[str]
+    tie: bool = False
+    tie_broken_by: Optional[str] = None
+    votes: Dict[str, Optional[str]] = Field(default_factory=dict)
+
+
+class DecisionRecord(BaseModel):
+    """The output of every flow, so flows can be compared on the same terms."""
+
+    run_id: str
+    flow_id: str
+    question: str
+    recommendation: Optional[str] = None
+    confidence: Optional[float] = None
+    decided_by: Optional[str] = None
+    rationale: str = ""
+    positions: List[Position] = Field(default_factory=list)
+    dissent: List[Position] = Field(default_factory=list)
+    vote: Optional[VoteResult] = None
+    stop_reason: str = "completed"
+    iterations: Optional[int] = None
+    calls: int = 0
+    errors: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+    cost_complete: bool = True
+    duration_ms: float = 0.0
+    started_at: str = ""
+    finished_at: str = ""
+    contributions: List[Contribution] = Field(default_factory=list)
+
+
+class RunResult(BaseModel):
+    record: DecisionRecord
+    events: List[Event]
+
+
+_LINE = r"^[\s>*_#-]*{label}[\s*_]*:[\s*_]*(.+?)[\s*_]*$"
+
+
+def _find(label: str, text: str) -> Optional[str]:
+    matches = re.findall(_LINE.format(label=label), text, re.IGNORECASE | re.MULTILINE)
+    return matches[-1].strip() if matches else None
+
+
+def _number(value: Optional[str]) -> Optional[float]:
+    if value is None:
+        return None
+    match = re.search(r"-?\d+(?:\.\d+)?", value)
+    if not match:
+        return None
+    number = float(match.group(0))
+    if "%" in value or number > 1:
+        number = number / 100
+    return max(0.0, min(1.0, number))
+
+
+def parse_structured(text: str) -> Dict[str, Any]:
+    """Pull RECOMMENDATION / CONFIDENCE / SCORE / VOTE lines out of an agent's answer.
+
+    Accepts 0-1, 0-100 and percentages; the last occurrence of each label wins.
+    """
+    return {
+        "recommendation": _find("RECOMMENDATION", text),
+        "confidence": _number(_find("CONFIDENCE", text)),
+        "score": _number(_find("SCORE", text)),
+        "vote": _find("VOTE", text),
+    }

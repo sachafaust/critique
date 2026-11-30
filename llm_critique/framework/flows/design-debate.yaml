@@ -1,0 +1,22 @@
+id: design-debate
+name: Design decision debate
+description: >
+  An advocate and a critic argue a proposal for two rounds, each rebutting the other, then a
+  judge decides and names the decisive arguments.
+tags: [decision, adversarial]
+agents:
+  advocate:
+    persona: mark_russinovich
+    model: sonnet
+    role: Advocate. Argue for the proposal as strongly as the evidence allows.
+  critic:
+    persona: caleb_sima
+    model: gpt
+    role: Critic. Argue against the proposal and find its failure modes.
+  judge:
+    persona: sacha_faust
+    model: opus
+    role: Judge. Decide on the merits, state confidence and what would change your mind.
+steps:
+  - debate_judge: {for: [advocate], against: [critic], judge: judge, rounds: 2}
+stop: {max_cost_usd: 1.5}

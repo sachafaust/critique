@@ -15,6 +15,11 @@ A powerful CLI tool that uses a **creator-critic iterative workflow** to generat
 
 ## 📚 Documentation
 
+### Decision flow framework (new)
+Build multi-agent decision flows (debates, panels, votes, F3EAD loops) from personas and models in
+YAML or in a browser-based flow builder, then run them and compare the results. Start with
+`python -m llm_critique.framework ui`. See **[FRAMEWORK.md](FRAMEWORK.md)**.
+
 ### Quick Links
 - **[🚀 Getting Started Guide](GETTING_STARTED.md)**: Complete step-by-step setup and usage tutorial
 - **[📋 Command Reference](#-command-line-reference)**: Full CLI options and examples

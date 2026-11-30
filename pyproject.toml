@@ -62,6 +62,7 @@ dev = [
 
 [project.scripts]
 llm-critique = "llm_critique.main:cli"
+critique-flow = "llm_critique.framework.cli:main"
 
 [tool.black]
 line-length = 100
