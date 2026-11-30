@@ -3,10 +3,13 @@
 # One entry per model alias. Flows refer to models by alias, so a model upgrade is a one-line
 # change here. Prices are USD per million tokens and are used for budget caps and cost reports.
 #
-# Prices and IDs below were copied from this project's earlier model lists and from the
-# f3ead-intel-hub registry (May 2026). Verify them against each provider's pricing page before
-# relying on cost numbers. A null price means "unknown": runs still work, but the cost in the
-# decision record is marked incomplete.
+# Standard (non-batch, non-cached) prices were checked on 2026-11-30 against Anthropic's model
+# pricing, OpenAI's gpt-5.4 model page, Google's Gemini API pricing page and xAI's retirement
+# notice. Prices change: re-check before relying on cost numbers. A null price means "unknown":
+# runs still work, but the cost in the decision record is marked incomplete.
+#
+# Anthropic's current API version rejects temperature on every model, so the Anthropic entries
+# set supports_temperature: false and a flow's temperature is not sent to them.
 #
 # Fields:
 #   alias            name used in flow specs
@@ -26,6 +29,7 @@ models:
     api_key_env: ANTHROPIC_API_KEY
     input_per_mtok: 3.0
     output_per_mtok: 15.0
+    supports_temperature: false
     max_output_tokens: 4096
     description: Balanced reasoning, good default for critics and synthesizers
 
@@ -33,8 +37,9 @@ models:
     provider: anthropic
     api_id: claude-opus-4-6
     api_key_env: ANTHROPIC_API_KEY
-    input_per_mtok: 15.0
-    output_per_mtok: 75.0
+    input_per_mtok: 5.0
+    output_per_mtok: 25.0
+    supports_temperature: false
     max_output_tokens: 4096
     description: Deep reasoning, good for judges and final decisions
 
@@ -44,6 +49,7 @@ models:
     api_key_env: ANTHROPIC_API_KEY
     input_per_mtok: 1.0
     output_per_mtok: 5.0
+    supports_temperature: false
     max_output_tokens: 4096
     description: Fast and cheap, good for scouts, summarizers and wide panels
 
@@ -51,7 +57,7 @@ models:
     provider: openai
     api_id: gpt-5.4
     api_key_env: OPENAI_API_KEY
-    input_per_mtok: 5.0
+    input_per_mtok: 2.5
     output_per_mtok: 15.0
     supports_temperature: false
     max_output_tokens: 4096
@@ -61,20 +67,20 @@ models:
     provider: google
     api_id: gemini-2.5-flash
     api_key_env: GOOGLE_API_KEY
-    input_per_mtok: null
-    output_per_mtok: null
+    input_per_mtok: 0.3
+    output_per_mtok: 2.5
     max_output_tokens: 4096
-    description: Google model; prices not yet recorded
+    description: Fast, low-cost Google model (output price includes thinking tokens)
 
   - alias: grok
     provider: openai_compatible
-    api_id: grok-3
+    api_id: grok-4.3
     api_key_env: XAI_API_KEY
     base_url: https://api.x.ai/v1
-    input_per_mtok: 3.0
-    output_per_mtok: null
+    input_per_mtok: 1.25
+    output_per_mtok: 2.5
     max_output_tokens: 4096
-    description: xAI model through its OpenAI-compatible API; output price not yet recorded
+    description: xAI model through its OpenAI-compatible API (grok-3 was retired in May 2026)
 
   - alias: fake
     provider: fake

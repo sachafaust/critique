@@ -34,7 +34,9 @@ def test_registry_loads_builtin_models_and_prices():
     sonnet = reg.get("sonnet")
     assert sonnet.cost(1_000_000, 1_000_000) == pytest.approx(18.0)
     assert reg.get("fake").is_available()
-    assert reg.get("gemini-flash").cost(10, 10) is None
+    assert reg.get("opus").cost(1_000_000, 0) == pytest.approx(5.0)
+    unpriced = ModelSpec(alias="x", provider="fake", api_id="x")
+    assert unpriced.cost(10, 10) is None
 
 
 def test_registry_rejects_unknown_provider_and_duplicates():

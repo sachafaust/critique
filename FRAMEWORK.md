@@ -125,9 +125,10 @@ error is recorded on that agent's contribution and the flow carries on.
 fake) to providers, API ids, key variables and prices. Flows refer only to aliases, so a model
 upgrade is a one-line change. Pass `--models path/to/models.yaml` to use your own registry.
 
-The prices in the file were copied from this repo's earlier model lists and the f3ead registry and
-should be checked against each provider's pricing page. A null price means unknown: runs still
-work, and the cost in the record is marked incomplete.
+The prices in the file were checked against each provider's published rates on 2026-11-30 and
+will drift, so re-check them before relying on cost numbers. A null price means unknown: runs
+still work, and the cost in the record is marked incomplete. Temperature is not sent to the
+Anthropic models, because Anthropic's current API version rejects it.
 
 ## Adding a primitive
 
