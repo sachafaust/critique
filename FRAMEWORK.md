@@ -11,6 +11,19 @@ command, which is unchanged.
 
 ## Quick start
 
+The framework needs Python 3.9 or later with pydantic and PyYAML. For the builder and the fake
+model, that is all:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install pydantic pyyaml
+# add these to run real models:
+pip install anthropic openai google-generativeai
+```
+
+Then, with the virtual environment active:
+
 ```bash
 # See flows, personas, models and primitives
 python -m llm_critique.framework list
