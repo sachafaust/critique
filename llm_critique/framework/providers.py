@@ -5,6 +5,7 @@ SDK imports are lazy, so the framework and its tests run without any provider SD
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import os
 import re
@@ -141,9 +142,24 @@ class FakeProvider:
     """
 
     POSITIONS = ("Proceed", "Proceed with conditions", "Do not proceed yet")
+    REASONS = (
+        "The upside is real, but it depends on assumptions nobody has tested yet.",
+        "The cost of waiting is lower than the cost of a wrong call here.",
+        "Two of the risks raised so far can be reduced with a small pilot.",
+        "The strongest counter-argument is about timing, not direction.",
+        "What would change my mind: evidence that the main constraint is not binding.",
+        "The team can absorb this if scope is cut to the core case.",
+    )
+
+    def __init__(self, latency: float = 0.0) -> None:
+        # Seconds of simulated thinking per call (varies per call), so rehearsals in the
+        # UI animate like a real run. Zero by default: tests and the CLI stay instant.
+        self.latency = max(0.0, float(latency))
 
     async def complete(self, model, system, prompt, temperature, max_tokens):
         digest = int(hashlib.sha256((system + "|" + prompt[:200]).encode()).hexdigest(), 16)
+        if self.latency:
+            await asyncio.sleep(self.latency * (0.5 + (digest % 11) / 10))
         identity = int(hashlib.sha256(system.encode()).hexdigest(), 16)
         iteration_match = re.search(r"^Iteration:\s*(\d+)", prompt, re.MULTILINE)
         iteration = int(iteration_match.group(1)) if iteration_match else 1
@@ -168,6 +184,9 @@ class FakeProvider:
         lines = [
             f"(offline fake model) As the {role}, I reviewed: {question}",
             f"Iteration {iteration}: my position is '{position}'.",
+            "",
+            f"- {self.REASONS[digest % len(self.REASONS)]}",
+            f"- {self.REASONS[(digest // 7) % len(self.REASONS)]}",
             "",
             f"RECOMMENDATION: {position}",
             f"CONFIDENCE: {confidence:.2f}",

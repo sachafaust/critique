@@ -4,10 +4,12 @@
   critique-flow validate FLOW              check a flow without running it
   critique-flow run FLOW -q "question"     run a flow and print the decision record
   critique-flow compare A,B -q "question"  run several flows on one question
+  critique-flow history                    recent runs saved on this machine
   critique-flow ui                         open the flow builder in a browser
 
 FLOW is a flow id (built-in or in --flows-dir) or a path to a .yaml file.
 Add --fake to run any flow offline with the deterministic fake model.
+Your flows and run history live under CRITIQUE_HOME (default ~/.critique).
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ from .models import ModelRegistry
 from .personas import PersonaLibrary
 from .primitives import REGISTRY
 from .record import Event
+from .runstore import RunStore, critique_home
 from .spec import FlowStore, LoadedFlow, estimate, validate_flow
 
 
@@ -94,7 +97,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--flows-dir", default="flows", help="directory for your own flows")
+    parser.add_argument("--home", help="data folder (default: $CRITIQUE_HOME or ~/.critique)")
+    parser.add_argument("--flows-dir", help="directory for your own flows (default: HOME/flows)")
     parser.add_argument("--models", help="path to a models.yaml (default: built-in)")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -116,6 +120,13 @@ def main(argv: Optional[List[str]] = None) -> int:
             command.add_argument("--agent-model", action="append", help="agent=model override")
             command.add_argument("--budget", type=float, help="cost cap in USD for this run")
             command.add_argument("--events", help="write the event log to this JSONL file")
+            command.add_argument("--no-save", action="store_true",
+                                 help="don't save this run to the local history")
+
+    history = sub.add_parser("history", help="list recent runs saved on this machine")
+    history.add_argument("--flow", help="only runs of this flow id")
+    history.add_argument("-n", type=int, default=20, help="how many runs to show")
+    history.add_argument("--json", action="store_true", help="print JSON")
 
     ui = sub.add_parser("ui", help="start the flow builder")
     ui.add_argument("--host", default="127.0.0.1")
@@ -125,7 +136,25 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
     registry = ModelRegistry.load(args.models)
     personas = PersonaLibrary()
-    store = FlowStore(args.flows_dir)
+    home = critique_home(args.home)
+    store = FlowStore(args.flows_dir or home / "flows")
+    runs = RunStore(home)
+
+    if args.command == "history":
+        items = runs.list(flow_id=args.flow, limit=args.n)
+        if args.json:
+            print(json.dumps(items, indent=2))
+            return 0
+        if not items:
+            print(f"No runs saved yet in {runs.dir}")
+            return 0
+        for item in items:
+            conf = "" if item["confidence"] is None else f"{item['confidence']:.2f}"
+            mode = "rehearsal" if item["rehearsal"] else "live"
+            print(f"{(item['started_at'] or '')[:16]:<17} {item['run_id']}  {item['flow_id']:<24} "
+                  f"{(item['recommendation'] or '')[:26]:<26} {conf:>5} ${item['cost_usd']:.4f} "
+                  f"{mode}")
+        return 0
 
     if args.command == "list":
         print("Flows:")
@@ -153,7 +182,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         from .server import serve
 
         serve(store, registry, personas, host=args.host, port=args.port,
-              open_browser=not args.no_browser)
+              open_browser=not args.no_browser, runs=runs)
         return 0
 
     question = _question(args)
@@ -168,6 +197,17 @@ def main(argv: Optional[List[str]] = None) -> int:
             max_cost_usd=args.budget,
             on_event=None if args.json else _print_event,
         )
+        if not args.no_save:
+            try:
+                raw_flow, _ = store.load_raw(args.flow)
+                runs.save(
+                    result.record.run_id, raw_flow, question,
+                    json.loads(result.record.model_dump_json()),
+                    [json.loads(e.model_dump_json()) for e in result.events],
+                    source="cli", rehearsal=override == "fake",
+                )
+            except (OSError, KeyError) as exc:
+                print(f"warning: run not saved to history: {exc}", file=sys.stderr)
         if args.events:
             with open(args.events, "w", encoding="utf-8") as handle:
                 for event in result.events:

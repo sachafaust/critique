@@ -45,6 +45,7 @@ class FlowSpec(BaseModel):
     id: str
     name: str = ""
     description: str = ""
+    use_when: str = ""  # plain words on when this flow fits; used to suggest flows
     tags: List[str] = Field(default_factory=list)
     agents: Dict[str, AgentSpec] = Field(min_length=1)
     steps: List[Dict[str, Any]] = Field(min_length=1)
@@ -156,13 +157,28 @@ def validate_flow(
     return ValidationReport(flow, errors)
 
 
-def estimate(flow: LoadedFlow, registry: ModelRegistry) -> Dict[str, Any]:
-    """Upper-bound call count and a rough cost, before running anything.
+def _min_calls(steps: List[ParsedStep]) -> int:
+    """Calls if every loop stops after its first round and no tie-break is needed."""
+    total = 0
+    for step in steps:
+        if REGISTRY[step.primitive].nests_steps:
+            total += _min_calls(step.children)
+        elif step.primitive == "vote":
+            total += len(step.args.agents)  # type: ignore[attr-defined]
+        else:
+            total += REGISTRY[step.primitive].estimate_calls(step.args, step.children)
+    return total
 
-    Loops count at their iteration limit. Cost assumes ESTIMATE_INPUT_TOKENS in and
-    ESTIMATE_OUTPUT_TOKENS out per call, so treat it as an order of magnitude.
+
+def estimate(flow: LoadedFlow, registry: ModelRegistry) -> Dict[str, Any]:
+    """Call count and rough cost range, before running anything.
+
+    The minimum assumes loops converge in one round; the maximum assumes they hit their limit.
+    Cost assumes ESTIMATE_INPUT_TOKENS in and ESTIMATE_OUTPUT_TOKENS out per call, averaged over
+    the flow's agents, so treat it as an order of magnitude.
     """
     calls = sum(REGISTRY[s.primitive].estimate_calls(s.args, s.children) for s in flow.steps)
+    min_calls = _min_calls(flow.steps)
     per_call = []
     for agent in flow.spec.agents.values():
         cost = registry.get(agent.model).cost(ESTIMATE_INPUT_TOKENS, ESTIMATE_OUTPUT_TOKENS)
@@ -171,7 +187,10 @@ def estimate(flow: LoadedFlow, registry: ModelRegistry) -> Dict[str, Any]:
     average = sum(known) / len(known) if known else None
     return {
         "max_calls": calls,
+        "min_calls": min_calls,
         "rough_cost_usd": round(average * calls, 4) if average is not None else None,
+        "min_cost_usd": round(average * min_calls, 4) if average is not None else None,
+        "cap_usd": flow.spec.stop.max_cost_usd,
         "cost_complete": len(known) == len(per_call),
         "assumed_tokens_per_call": {
             "input": ESTIMATE_INPUT_TOKENS,
@@ -208,12 +227,17 @@ class FlowStore:
                         data = yaml.safe_load(handle) or {}
                 except yaml.YAMLError:
                     data = {}
+                if not isinstance(data, dict):
+                    data = {}
                 found[path.stem] = {
                     "id": path.stem,
-                    "name": data.get("name", path.stem) if isinstance(data, dict) else path.stem,
-                    "description": data.get("description", "") if isinstance(data, dict) else "",
+                    "name": data.get("name", path.stem),
+                    "description": data.get("description", ""),
+                    "use_when": data.get("use_when", ""),
+                    "tags": data.get("tags", []) if isinstance(data.get("tags"), list) else [],
                     "origin": origin,
                     "path": str(path),
+                    "raw": data,
                 }
         return sorted(found.values(), key=lambda item: item["id"])
 
@@ -246,3 +270,53 @@ class FlowStore:
         path = self.user_dir / f"{flow_id}.yaml"
         path.write_text(to_yaml(raw), encoding="utf-8")
         return path
+
+
+_STEP_PREFIX = re.compile(r"^(steps\[\d+\](?:\.[a-z_]+\.do\[\d+\])*)")
+
+
+def _step_label(path: str) -> str:
+    numbers = [int(n) + 1 for n in re.findall(r"\[(\d+)\]", path)]
+    return "Step " + " › ".join(str(n) for n in numbers)
+
+
+def explain_errors(errors: List[str]) -> List[Dict[str, Any]]:
+    """Turn validator messages into plain sentences, with the step they belong to."""
+    out = []
+    for raw in errors:
+        where, _, message = raw.partition(": ")
+        step_match = _STEP_PREFIX.match(where)
+        step = step_match.group(1) if step_match else None
+        field_name = where.rsplit(".", 1)[-1] if "." in where else where
+        text = message
+        if "at least 2 items" in message and field_name == "options":
+            text = "A vote needs at least two options to choose between."
+        elif "at least 1 item" in message and field_name in ("agents", "for", "against"):
+            text = "Pick at least one agent here."
+        elif "at least 1 item" in message and field_name == "do":
+            text = "This loop has no steps inside it yet."
+        elif "at least 1 item" in message and field_name == "steps":
+            text = "Add at least one step."
+        elif "at least 1 item" in message and field_name == "agents":
+            text = "Add at least one agent."
+        elif message == "Field required":
+            text = f"'{field_name}' is required."
+        elif message.startswith("unknown agent"):
+            name = message.split("'")[1] if "'" in message else ""
+            text = f"This step uses the agent '{name}', which isn't defined. Add it or pick another."
+        elif message.startswith("unknown model"):
+            text = message.split(". Known")[0].replace("unknown model", "Unknown model") + "."
+        elif message.startswith("unknown persona"):
+            text = message.replace("unknown persona", "Unknown persona") + "."
+        elif where == "id":
+            text = "The flow id must be lowercase letters, digits, '-' or '_'."
+        elif "greater than or equal" in message or "less than or equal" in message:
+            text = f"'{field_name}' is out of range: {message.lower()}."
+        if step and where.startswith("agents") is False:
+            label = _step_label(step)
+        elif where.startswith("agents."):
+            label = "Agent " + where.split(".")[1]
+        else:
+            label = "Flow"
+        out.append({"label": label, "message": text, "step": step, "raw": raw})
+    return out

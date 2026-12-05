@@ -13,12 +13,23 @@ import pytest
 
 from llm_critique.framework.cli import main
 from llm_critique.framework.models import ModelRegistry
-from llm_critique.framework.server import make_server
+from llm_critique.framework.providers import FakeProvider, default_providers
+from llm_critique.framework.runstore import RunStore
+from llm_critique.framework.server import UI_SCRIPTS, make_server
 from llm_critique.framework.spec import FlowStore
 
-from .helpers import PERSONAS
+from .helpers import PERSONAS, ScriptedProvider
 
 UI_DIR = Path(__file__).resolve().parents[2] / "llm_critique" / "framework" / "ui"
+SMOKE_DIR = Path(__file__).parent / "ui_smoke"
+
+
+@pytest.fixture(autouse=True)
+def isolated_home(tmp_path, monkeypatch):
+    """Runs are saved under CRITIQUE_HOME; keep them out of the real home directory."""
+    home = tmp_path / "critique-home"
+    monkeypatch.setenv("CRITIQUE_HOME", str(home))
+    return home
 
 
 def test_cli_list_validate_run(capsys, tmp_path):
@@ -41,6 +52,16 @@ def test_cli_list_validate_run(capsys, tmp_path):
     assert record["stop_reason"] == "completed"
     assert events.read_text().count("\n") == len(events.read_text().splitlines())
 
+    assert main(["history", "--json"]) == 0
+    runs = json.loads(capsys.readouterr().out)
+    assert len(runs) == 1 and runs[0]["flow_id"] == "design-debate" and runs[0]["rehearsal"]
+
+    assert main(["--flows-dir", str(tmp_path), "run", "panel-vote", "--fake", "--no-save",
+                 "-q", "Should we?"]) == 0
+    capsys.readouterr()
+    assert main(["history"]) == 0
+    assert capsys.readouterr().out.count("design-debate") == 1
+
 
 def test_cli_compare(capsys, tmp_path):
     code = main(
@@ -52,15 +73,42 @@ def test_cli_compare(capsys, tmp_path):
     assert "design-debate" in out and "creator-critic" in out
 
 
-@pytest.fixture
-def server(tmp_path):
-    httpd = make_server(FlowStore(tmp_path), ModelRegistry.load(), PERSONAS, port=0)
+def _start(tmp_path, providers=None):
+    runs = RunStore(tmp_path / "home")
+    httpd = make_server(
+        FlowStore(tmp_path), ModelRegistry.load(), PERSONAS, port=0, runs=runs, providers=providers
+    )
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
-    base = f"http://127.0.0.1:{httpd.server_address[1]}"
+    return httpd, f"http://127.0.0.1:{httpd.server_address[1]}"
+
+
+@pytest.fixture
+def server(tmp_path):
+    httpd, base = _start(tmp_path)
     yield base, tmp_path
     httpd.shutdown()
     httpd.server_close()
+
+
+@pytest.fixture
+def slow_server(tmp_path):
+    """Rehearsals take a moment per call, so a UI can watch a run while it is live."""
+    providers = default_providers()
+    providers["fake"] = FakeProvider(latency=0.3)
+    httpd, base = _start(tmp_path, providers)
+    yield base, tmp_path
+    httpd.shutdown()
+    httpd.server_close()
+
+
+def wait_for_run(base, run_id):
+    for _ in range(200):
+        _, polled, _ = request(base, f"/api/runs/{run_id}?since=0")
+        if polled["status"] != "running":
+            return polled
+        time.sleep(0.05)
+    raise AssertionError("run did not finish")
 
 
 def request(base, path, body=None, headers=None):
@@ -82,7 +130,7 @@ def request(base, path, body=None, headers=None):
 
 def test_static_files_and_security_headers(server):
     base, _ = server
-    for path in ("/", "/app.js", "/style.css"):
+    for path in ("/", "/style.css", *(f"/{name}" for name in UI_SCRIPTS)):
         with urllib.request.urlopen(base + path) as response:
             assert response.status == 200
             csp = response.headers["Content-Security-Policy"]
@@ -124,11 +172,7 @@ def test_validate_save_and_run(server):
     status, result, _ = request(base, "/api/run", {"flow": flow, "question": "Ship?", "fake": True})
     assert status == 200
     run_id = result["run_id"]
-    for _ in range(100):
-        _, polled, _ = request(base, f"/api/runs/{run_id}?since=0")
-        if polled["status"] != "running":
-            break
-        time.sleep(0.05)
+    polled = wait_for_run(base, run_id)
     assert polled["status"] == "done"
     assert polled["record"]["stop_reason"] == "completed"
     assert polled["events"][-1]["type"] == "run_completed"
@@ -150,15 +194,135 @@ def test_rejects_foreign_host_origin_and_content_type(server):
     assert caught.value.code in (400, 415)
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
-def test_builder_ui_smoke(server):
-    """Drive app.js in Node against a tiny DOM stand-in: load, edit, round-trip, run."""
+def test_run_history_feedback_and_stats(server):
+    base, tmp_path = server
+    _, data, _ = request(base, "/api/flows/panel-vote")
+    flow = data["flow"]
+    ids = []
+    for question in ("Ship it?", "  ship IT? ", "Hire now?"):
+        _, result, _ = request(base, "/api/run", {"flow": flow, "question": question, "fake": True})
+        ids.append(result["run_id"])
+        wait_for_run(base, result["run_id"])
+
+    # a finished run is served from the saved history, with what the replay needs
+    _, saved, _ = request(base, f"/api/runs/{ids[0]}")
+    assert saved["saved"] and saved["rehearsal"] and saved["flow"]["id"] == "panel-vote"
+    first = saved["record"]["contributions"][0]
+    assert first["call_index"] == 1 and first["prompt"] and first["system_prompt"]
+    started = [e for e in saved["events"] if e["type"] == "agent_started"]
+    assert started and "context_from" in started[0]["data"] and started[0]["t_ms"] is not None
+    assert (tmp_path / "home" / "runs" / f"{ids[0]}.json").exists()
+
+    _, listing, _ = request(base, "/api/runs?flow=panel-vote")
+    assert {r["run_id"] for r in listing["runs"]} == set(ids)
+    _, grouped, _ = request(base, "/api/decisions")
+    counts = sorted(d["count"] for d in grouped["decisions"])
+    assert counts == [1, 2]  # the two spellings of "ship it?" are one decision
+
+    status, result, _ = request(base, f"/api/runs/{ids[0]}/feedback",
+                                {"rating": 4, "note": "worked", "outcome_good": True})
+    assert status == 200 and result["feedback"]["rating"] == 4
+    assert request(base, f"/api/runs/{ids[0]}/feedback", {"rating": 9})[0] == 400
+
+    _, stats, _ = request(base, "/api/stats")
+    assert stats["totals"]["runs"] == 3 and stats["by_flow"]["panel-vote"]["avg_rating"] == 4
+    assert stats["by_model"]["fake"]["calls"] == stats["totals"]["calls"]
+    _, real, _ = request(base, "/api/stats?real=1")
+    assert real["totals"]["runs"] == 0  # rehearsals left out
+
+    _, flows, _ = request(base, "/api/meta")
+    pv = next(f for f in flows["flows"] if f["id"] == "panel-vote")
+    assert pv["runs"] == 3 and pv["last_run"]["run_id"] in ids
+
+    assert request(base, f"/api/runs/{ids[2]}/delete", {})[0] == 200
+    assert request(base, f"/api/runs/{ids[2]}")[0] == 404
+    assert request(base, "/api/runs/run_nothex")[0] == 400
+    assert request(base, "/api/runs/run_000000000000/feedback", {"rating": 3})[0] == 404
+
+
+def test_suggest_and_validate_problems(server):
     base, _ = server
-    script = Path(__file__).parent / "ui_smoke" / "run.js"
-    completed = subprocess.run(
-        ["node", str(script), str(UI_DIR / "index.html"), str(UI_DIR / "app.js"), base],
-        capture_output=True,
-        text=True,
-        timeout=60,
-    )
+    status, result, _ = request(base, "/api/suggest",
+                                {"question": "Which of three vendors should we pick? Let them vote."})
+    assert status == 200 and len(result["suggestions"]) == 3
+    top = result["suggestions"][0]
+    assert top["reason"].startswith("Fits because") and top["estimate"]["max_calls"] > 0
+    assert "vote" in json.dumps(top["flow"])
+    assert request(base, "/api/suggest", {"question": " "})[0] == 400
+
+    _, data, _ = request(base, "/api/flows/panel-vote")
+    flow = data["flow"]
+    flow["steps"][-1] = {"vote": {"agents": ["nobody"], "options": ["only one"]}}
+    _, result, _ = request(base, "/api/validate", {"flow": flow})
+    problem = result["problems"][0]
+    assert problem["message"] == "A vote needs at least two options to choose between."
+    assert problem["step"] == "steps[1]" and problem["label"] == "Step 2"
+    flow["steps"][-1] = {"vote": {"agents": ["nobody"], "options": ["yes", "no"]}}
+    _, result, _ = request(base, "/api/validate", {"flow": flow})
+    assert any("isn't defined" in p["message"] for p in result["problems"])
+
+
+def test_draft_repairs_an_invalid_answer(tmp_path):
+    good = """```yaml
+id: hire-check
+name: Hire check
+agents:
+  pro: {model: sonnet, role: Argue for hiring now.}
+  con: {model: sonnet, role: Argue for waiting.}
+  chair: {model: sonnet, role: Decide.}
+steps:
+  - parallel: [pro, con]
+  - synthesize: chair
+stop: {max_cost_usd: 1.0, max_calls: 10}
+```
+WHY: Two sides then a decider is enough for a yes/no hire."""
+    answers = iter(["```yaml\nid: Bad Id\nagents: {}\nsteps: []\n```", good])
+    scripted = ScriptedProvider(lambda system, prompt: next(answers))
+    providers = default_providers()
+    providers["anthropic"] = scripted
+    httpd, base = _start(tmp_path, providers)
+    try:
+        status, result, _ = request(base, "/api/draft",
+                                    {"question": "Should we hire now?", "model": "sonnet"})
+        assert status == 200 and result["ok"], result
+        assert result["attempts"] == 2 and result["flow"]["id"] == "hire-check"
+        assert result["why"].startswith("Two sides")
+        assert "not valid" in scripted.calls[1]["prompt"]
+
+        answers = iter(["no yaml here"] * 3)
+        status, result, _ = request(base, "/api/draft",
+                                    {"question": "Should we hire now?", "model": "sonnet",
+                                     "flow": {"id": "x"}, "message": "add a CFO"})
+        assert status == 200 and not result["ok"] and result["reason"] == "invalid"
+        assert result["problems"]
+        assert "add a CFO" in scripted.calls[-1]["prompt"]
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+
+def _node(*args, timeout=90):
+    return subprocess.run(["node", *map(str, args)], capture_output=True, text=True,
+                          timeout=timeout)
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")
+def test_ui_flow_model_round_trips_every_flow(server):
+    """layout.js: every flow converts to the editor model and back unchanged, and lays out."""
+    base, _ = server
+    completed = _node(SMOKE_DIR / "model.js", UI_DIR, base)
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+
+
+def _has_jsdom() -> bool:
+    if shutil.which("node") is None:
+        return False
+    return _node(SMOKE_DIR / "dom_smoke.js", "--check", timeout=20).returncode == 0
+
+
+@pytest.mark.skipif(not _has_jsdom(), reason="jsdom is not installed (npm install jsdom)")
+def test_ui_dom_smoke(slow_server):
+    """Drive every view in jsdom: ask, library, editor, live and saved replays, notebook."""
+    base, _ = slow_server
+    completed = _node(SMOKE_DIR / "dom_smoke.js", base + "/", timeout=240)
     assert completed.returncode == 0, completed.stdout + completed.stderr

@@ -34,12 +34,21 @@ class Contribution(BaseModel):
     cost_usd: Optional[float] = 0.0
     duration_ms: float = 0.0
     error: Optional[str] = None
+    # Replay detail: what the agent was asked and what it could see.
+    call_index: int = 0
+    started_ms: float = 0.0  # offset from the start of the run
+    instruction: str = ""
+    context_from: List[str] = Field(default_factory=list)  # agents whose answers were in context
+    options: List[str] = Field(default_factory=list)
+    system_prompt: str = ""
+    prompt: str = ""
 
 
 class Event(BaseModel):
     type: str
     run_id: str
     ts: str = Field(default_factory=utc_now)
+    t_ms: Optional[float] = None  # offset from the start of the run
     data: Dict[str, Any] = Field(default_factory=dict)
 
 

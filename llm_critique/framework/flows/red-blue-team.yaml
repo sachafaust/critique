@@ -3,6 +3,7 @@ name: Red team, blue team
 description: >
   Blue proposes a plan, red attacks it, and blue hardens it, until red scores the plan at 0.8 or
   higher or three rounds pass. A judge then writes the decision.
+use_when: "A plan must hold up against attack: security, abuse or failure modes, hardened over rounds."
 tags: [security, adversarial]
 agents:
   blue: {persona: mark_russinovich, model: sonnet, role: "Blue team: propose and then harden the plan."}

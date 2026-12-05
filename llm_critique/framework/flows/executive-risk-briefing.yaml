@@ -3,6 +3,7 @@ name: Executive risk briefing
 description: >
   The parallel-then-synthesize shape of the f3ead-intel-hub "Executive Risk Briefing" strategy:
   four specialists analyze in parallel and a CISO synthesizer writes a board-ready position.
+use_when: "Leadership needs a short, risk-aware brief on a decision, with the main risks and mitigations named."
 tags: [security, executive, f3ead]
 agents:
   threat: {model: sonnet, role: Threat landscape analyst. Assess threats and their trend.}

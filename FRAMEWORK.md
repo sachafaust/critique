@@ -40,7 +40,10 @@ python -m llm_critique.framework run expert-panel-synthesis -q "Should we raise 
 # Run several flows on the same question and compare them
 python -m llm_critique.framework compare design-debate,panel-vote,f3ead-cycle --fake -q "..."
 
-# Open the flow builder in your browser
+# See the runs saved on this machine
+python -m llm_critique.framework history
+
+# Open the app in your browser
 python -m llm_critique.framework ui
 ```
 
@@ -50,25 +53,44 @@ Useful run options: `--model ALIAS` (one model for every agent), `--agent-model 
 (per agent), `--budget 0.50` (cost cap for this run), `--json` (print the decision record as
 JSON), `--events run.jsonl` (save the event log).
 
-## The flow builder
+## The app
 
 `critique-flow ui` starts a small local web server (Python standard library only) on
-http://127.0.0.1:8765 and opens it in your browser.
+http://127.0.0.1:8765 and opens it in your browser. It has four areas.
 
-- **Flow panel:** id, name, description, and the stop limits (max cost, max calls).
-- **Agents:** add agents and pick a persona (or none), a model and the role this agent plays.
-  Renaming an agent updates every step that uses it.
-- **Steps:** add steps from the primitive list. Each primitive shows the fields it needs: agent
-  pickers, ordered agent lists, options, rounds, and nested steps for loops.
-- **Diagram:** a live diagram of the flow, with loop boxes for `iterate_until`. During a run,
-  agents light up as they work and turn green when done or red on error.
-- **YAML:** the exact YAML the builder will save. You can also paste YAML and apply it.
-- **Run:** ask a question and run the flow, with the fake model or real models. You get a live
-  event log and the decision record.
+- **Ask:** type the decision you face. The app suggests the flows that fit it best (each shown
+  as a small diagram with its agents, calls and cost), and with a live model it can draft a
+  custom flow that you refine by chatting. From any suggestion you can **Rehearse free** with
+  the fake model, **Run live**, or open it on the canvas.
+- **Library:** every flow, built-in and your own, with its "use when" line. Open one to edit it.
+- **Canvas editor:** the flow is laid out automatically as a diagram (loops are drawn as
+  frames). Click a step or agent to edit it in the inspector, add steps from the palette, and
+  see validation problems and the call and cost estimate as you go. The YAML tab shows exactly
+  what will be saved.
+- **Replay:** every run opens as a visual replay. The diagram lights up step by step, and next
+  to it is the whole conversation as chat bubbles: who spoke (persona and model), what each
+  agent saw (click a context chip to jump to the message it came from), what it said, and the
+  outcome of each step (vote tallies, loop rounds, the judge's ruling, the final decision).
+  "What it was asked" on a bubble shows the full prompt. Play it turn by turn or in real time
+  at 1 to 8x, scrub the timeline (one lane per agent), or follow a run while it is still going.
+  You can rate the decision and mark it right or wrong afterwards.
+- **Notebook:** your decisions over time. Each question groups its runs, with a chart of
+  confidence per run, a table of runs, and a side-by-side compare. **Insights** sums up cost,
+  calls, time and feedback by flow, model and agent (rehearsals are left out unless you ask).
 
-Every change is validated on the server as you edit, with the call and cost estimate shown under
-the diagram. **Save** writes the flow to `./flows/<id>.yaml` (change with `--flows-dir`). A saved
-flow with the same id as a built-in example overrides it.
+Rehearsals with the fake model take simulated thinking time in the app so the replay has
+something to show; the CLI fake model stays instant.
+
+### Local history
+
+Every run is saved as one JSON file under `CRITIQUE_HOME` (default `~/.critique`, or
+`--home`), in `runs/<run_id>.json`, with the full conversation, prompts, timings and cost.
+`critique-flow history` lists them, and `--no-save` skips saving a run. Nothing leaves your
+machine except the calls to the model providers you configure.
+
+Saved flows go to `~/.critique/flows/<id>.yaml` (change with `--flows-dir`). If you saved flows
+in `./flows` with an earlier version, move them there or pass `--flows-dir flows`. A saved flow
+with the same id as a built-in example overrides it.
 
 ## Flow format
 
@@ -191,11 +213,12 @@ pytest tests/framework
 ```
 
 Everything runs offline with the fake model and scripted providers. When Node is installed, a
-smoke test also drives the builder's JavaScript against a running server.
+test also round-trips every flow through the UI's JavaScript model and layout. If the `jsdom`
+package is available to Node (`npm install jsdom` somewhere on `NODE_PATH`), a smoke test
+drives every screen of the app against a running server; otherwise it is skipped.
 
 ## Current limits
 
 - The Anthropic, OpenAI, OpenAI-compatible and Google adapters are written against the
   providers' current SDKs but have not yet been exercised against the live APIs.
-- Runs started from the UI are kept in memory only (the last 50) and are lost on restart.
 - Flows run steps one after another; branching on a result is not a primitive yet.

@@ -3,74 +3,33 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Decision flow builder</title>
+  <title>Decision flows</title>
   <link rel="stylesheet" href="style.css">
+  <script src="util.js" defer></script>
+  <script src="layout.js" defer></script>
+  <script src="canvas.js" defer></script>
+  <script src="view-ask.js" defer></script>
+  <script src="view-library.js" defer></script>
+  <script src="view-editor.js" defer></script>
+  <script src="view-replay.js" defer></script>
+  <script src="view-notebook.js" defer></script>
   <script src="app.js" defer></script>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">Decision flow builder</div>
-    <label class="inline">Open
-      <select id="flow-picker"></select>
-    </label>
-    <button id="new-flow" type="button">New flow</button>
-    <button id="save-flow" type="button" class="primary">Save</button>
-    <span id="status" class="status"></span>
+  <a class="skip" href="#view">Skip to content</a>
+  <header class="topnav">
+    <a class="brand" href="#/ask"><span class="brand-mark" aria-hidden="true">◆</span> Decision flows</a>
+    <nav aria-label="Main">
+      <a href="#/ask" data-nav="ask">Ask</a>
+      <a href="#/library" data-nav="library">Library</a>
+      <a href="#/notebook" data-nav="notebook">Notebook</a>
+      <a href="#/insights" data-nav="insights">Insights</a>
+    </nav>
+    <span class="nav-spacer"></span>
+    <span id="key-status" class="small muted"></span>
+    <button id="theme" type="button" class="btn ghost small" aria-label="Switch light or dark theme">◐</button>
   </header>
-
-  <main class="layout">
-    <section class="panel" aria-labelledby="flow-heading">
-      <h2 id="flow-heading">Flow</h2>
-      <label>Id <input id="flow-id" type="text" spellcheck="false"></label>
-      <label>Name <input id="flow-name" type="text"></label>
-      <label>Description <textarea id="flow-description" rows="3"></textarea></label>
-      <div class="row">
-        <label>Max cost (USD) <input id="stop-cost" type="number" min="0.01" step="0.05"></label>
-        <label>Max calls <input id="stop-calls" type="number" min="1" max="500" step="1"></label>
-      </div>
-
-      <div class="section-head">
-        <h2>Agents</h2>
-        <button id="add-agent" type="button">Add agent</button>
-      </div>
-      <p class="hint">An agent is a persona, a model and a role. Leave persona empty for a plain model.</p>
-      <div id="agents"></div>
-    </section>
-
-    <section class="panel" aria-labelledby="steps-heading">
-      <div class="section-head">
-        <h2 id="steps-heading">Steps</h2>
-      </div>
-      <p class="hint">Steps run top to bottom. Every agent sees the latest answer from each agent before it.</p>
-      <div id="steps"></div>
-    </section>
-
-    <section class="panel wide" aria-label="Preview and run">
-      <div class="tabs" role="tablist">
-        <button type="button" role="tab" data-tab="diagram" class="tab active">Diagram</button>
-        <button type="button" role="tab" data-tab="yaml" class="tab">YAML</button>
-        <button type="button" role="tab" data-tab="run" class="tab">Run</button>
-      </div>
-      <div id="errors" class="errors"></div>
-
-      <div class="tabpane" data-pane="diagram">
-        <div id="diagram" class="diagram"></div>
-        <p id="estimate" class="hint"></p>
-      </div>
-
-      <div class="tabpane hidden" data-pane="yaml">
-        <textarea id="yaml" rows="28" spellcheck="false" class="code"></textarea>
-        <button id="apply-yaml" type="button">Apply YAML to builder</button>
-      </div>
-
-      <div class="tabpane hidden" data-pane="run">
-        <label>Question <textarea id="question" rows="4" placeholder="What decision do you need to make?"></textarea></label>
-        <label class="check"><input id="use-fake" type="checkbox"> Use the offline fake model for every agent (no API calls, no cost)</label>
-        <p id="model-note" class="hint"></p>
-        <button id="run-flow" type="button" class="primary">Run flow</button>
-        <div id="run-output"></div>
-      </div>
-    </section>
-  </main>
+  <main id="view" tabindex="-1"></main>
+  <div id="toast" class="toast-box" aria-live="polite"></div>
 </body>
 </html>

@@ -3,6 +3,7 @@ name: Expert panel, then synthesis
 description: >
   Several experts analyze the question independently and in parallel, then a synthesizer
   produces one decision and records where the experts disagree.
+use_when: "A strategic question benefits from several independent expert views combined into one decision."
 tags: [decision, panel]
 agents:
   buffett: {persona: warren_buffett, model: haiku, role: Analyze long-term value and downside risk.}

@@ -82,9 +82,13 @@ class RunContext:
         self.on_event = on_event
         self.run_id = run_id or f"run_{uuid.uuid4().hex[:12]}"
         self.state = RunState()
+        self.t0 = time.perf_counter()
+
+    def elapsed_ms(self) -> float:
+        return round((time.perf_counter() - self.t0) * 1000, 1)
 
     def emit(self, event_type: str, **data: Any) -> None:
-        event = Event(type=event_type, run_id=self.run_id, data=data)
+        event = Event(type=event_type, run_id=self.run_id, t_ms=self.elapsed_ms(), data=data)
         self.state.events.append(event)
         if self.on_event:
             self.on_event(event)
@@ -125,6 +129,7 @@ class RunContext:
             self.emit("budget_exceeded", agent=agent, step=step.path, reason=str(exc))
             raise
         self.state.calls += 1
+        call_index = self.state.calls
 
         system = system_prompt(persona, agent_spec.role)
         context_items = self.context_snapshot() if context is None else context
@@ -143,6 +148,13 @@ class RunContext:
             step=step.path,
             primitive=step.primitive,
             iteration=self.state.iteration,
+            call_index=call_index,
+            started_ms=self.elapsed_ms(),
+            instruction=instruction,
+            context_from=[item.agent for item in context_items],
+            options=list(options or []),
+            system_prompt=system,
+            prompt=prompt,
         )
         self.emit(
             "agent_started",
@@ -152,6 +164,9 @@ class RunContext:
             step=step.path,
             primitive=step.primitive,
             iteration=self.state.iteration,
+            call_index=call_index,
+            instruction=instruction,
+            context_from=contribution.context_from,
         )
         started = time.perf_counter()
         try:
@@ -188,6 +203,7 @@ class RunContext:
         if contribution.status == "ok":
             self.emit(
                 "agent_completed",
+                call_index=call_index,
                 agent=agent,
                 model=model.alias,
                 step=step.path,
@@ -203,7 +219,14 @@ class RunContext:
                 text=contribution.text,
             )
         else:
-            self.emit("agent_error", agent=agent, step=step.path, error=contribution.error)
+            self.emit(
+                "agent_error",
+                call_index=call_index,
+                agent=agent,
+                step=step.path,
+                error=contribution.error,
+                duration_ms=contribution.duration_ms,
+            )
         return contribution
 
 

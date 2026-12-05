@@ -3,6 +3,7 @@ name: Design decision debate
 description: >
   An advocate and a critic argue a proposal for two rounds, each rebutting the other, then a
   judge decides and names the decisive arguments.
+use_when: "Two approaches compete (build vs buy, architecture A vs B) and you want them argued out before a judge decides."
 tags: [decision, adversarial]
 agents:
   advocate:

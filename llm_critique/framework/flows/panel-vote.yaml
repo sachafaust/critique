@@ -3,6 +3,7 @@ name: Panel vote
 description: >
   Four experts each analyze the question, then vote go, no-go or defer, weighted by their
   confidence. A chair breaks ties.
+use_when: "The decision has a fixed set of answers (go, wait, no) and you want a panel to vote."
 tags: [decision, vote]
 agents:
   feynman: {persona: richard_feynman, model: haiku, role: Panelist focused on evidence and rigor.}

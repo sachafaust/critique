@@ -3,6 +3,7 @@ name: Creator and critics
 description: >
   The original critique workflow as a flow. A creator drafts an answer, expert critics score it,
   and the creator revises until the critics' average score reaches 0.85 or three rounds pass.
+use_when: "You have something to write or plan and want it drafted, critiqued and improved until it is good enough."
 tags: [writing, review, classic]
 agents:
   creator:

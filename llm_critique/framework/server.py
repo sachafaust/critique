@@ -25,15 +25,36 @@ from .engine import run_flow_sync
 from .models import ModelRegistry
 from .personas import PersonaLibrary
 from .primitives import REGISTRY
+from .providers import FakeProvider, default_providers
 from .record import Event
-from .spec import FLOW_ID_PATTERN, FlowStore, estimate, to_yaml, validate_flow
+from .runstore import RUN_ID_PATTERN, RunStore
+from .spec import (
+    FLOW_ID_PATTERN,
+    FlowStore,
+    estimate,
+    explain_errors,
+    to_yaml,
+    validate_flow,
+)
+from .suggest import draft_flow_sync, pick_draft_model, suggest_flows
 
 UI_DIR = Path(__file__).parent / "ui"
+UI_SCRIPTS = (
+    "util.js",
+    "layout.js",
+    "canvas.js",
+    "view-ask.js",
+    "view-library.js",
+    "view-editor.js",
+    "view-replay.js",
+    "view-notebook.js",
+    "app.js",
+)
 UI_FILES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/index.html": ("index.html", "text/html; charset=utf-8"),
-    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
+    **{f"/{name}": (name, "text/javascript; charset=utf-8") for name in UI_SCRIPTS},
 }
 MAX_BODY = 1_000_000
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1"}
@@ -70,19 +91,35 @@ def primitive_catalog() -> List[Dict[str, Any]]:
 
 
 class RunTracker:
-    """Runs flows in background threads and keeps their events for the UI to poll."""
+    """Runs flows in background threads and keeps their events for the UI to poll live.
+
+    Finished runs are saved to the RunStore; the tracker only serves runs still in memory.
+    """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._runs: Dict[str, Dict[str, Any]] = {}
 
-    def start(self, target, run_id: str) -> None:
+    def start(self, target, run_id: str, meta: Optional[Dict[str, Any]] = None) -> None:
         with self._lock:
             if len(self._runs) >= MAX_RUNS_KEPT:
                 oldest = next(iter(self._runs))
                 del self._runs[oldest]
-            self._runs[run_id] = {"status": "running", "events": [], "record": None, "error": None}
+            self._runs[run_id] = {
+                "status": "running", "events": [], "record": None, "error": None,
+                "meta": meta or {},
+            }
         threading.Thread(target=target, daemon=True).start()
+
+    def meta(self, run_id: str) -> Dict[str, Any]:
+        with self._lock:
+            run = self._runs.get(run_id)
+            return dict(run["meta"]) if run else {}
+
+    def all_events(self, run_id: str) -> List[Dict[str, Any]]:
+        with self._lock:
+            run = self._runs.get(run_id)
+            return list(run["events"]) if run else []
 
     def add_event(self, run_id: str, event: Event) -> None:
         with self._lock:
@@ -95,6 +132,10 @@ class RunTracker:
                 self._runs[run_id].update(
                     status="error" if error else "done", record=record, error=error
                 )
+
+    def forget(self, run_id: str) -> None:
+        with self._lock:
+            self._runs.pop(run_id, None)
 
     def get(self, run_id: str, since: int) -> Optional[Dict[str, Any]]:
         with self._lock:
@@ -110,8 +151,37 @@ class RunTracker:
             }
 
 
-def make_handler(store: FlowStore, registry: ModelRegistry, personas: PersonaLibrary):
+def _flow_summaries(store: FlowStore, runs: RunStore, registry, personas) -> List[Dict[str, Any]]:
+    history: Dict[str, List[Dict[str, Any]]] = {}
+    for summary in runs.list(limit=10_000):
+        history.setdefault(summary.get("flow_id") or "", []).append(summary)
+    out = []
+    for item in store.list():
+        raw = item.get("raw") or {}
+        report = validate_flow(raw, registry, personas)
+        past = history.get(item["id"], [])
+        out.append(
+            {
+                **item,
+                "valid": report.ok,
+                "estimate": estimate(report.flow, registry) if report.ok else None,
+                "runs": len(past),
+                "last_run": past[0] if past else None,
+            }
+        )
+    return out
+
+
+def make_handler(
+    store: FlowStore,
+    registry: ModelRegistry,
+    personas: PersonaLibrary,
+    runs: Optional[RunStore] = None,
+    providers: Optional[Dict[str, Any]] = None,
+):
     tracker = RunTracker()
+    runs = runs or RunStore()
+    providers = providers or default_providers()
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "critique-flow"
@@ -170,6 +240,14 @@ def make_handler(store: FlowStore, registry: ModelRegistry, personas: PersonaLib
             info = estimate(report.flow, registry) if report.ok else None
             return report, info
 
+        def _query(self) -> Dict[str, str]:
+            out = {}
+            for part in urlparse(self.path).query.split("&"):
+                if "=" in part:
+                    key, value = part.split("=", 1)
+                    out[key] = value
+            return out
+
         # ── routes ──
         def do_GET(self) -> None:  # noqa: N802
             if not self._host_ok():
@@ -194,12 +272,16 @@ def make_handler(store: FlowStore, registry: ModelRegistry, personas: PersonaLib
                                 "available": m.is_available(),
                                 "description": m.description,
                                 "key_env": m.api_key_env,
+                                "input_per_mtok": m.input_per_mtok,
+                                "output_per_mtok": m.output_per_mtok,
                             }
                             for m in registry.all()
                         ],
                         "primitives": primitive_catalog(),
-                        "flows": store.list(),
+                        "flows": _flow_summaries(store, runs, registry, personas),
                         "user_flows_dir": str(store.user_dir) if store.user_dir else None,
+                        "runs_dir": str(runs.dir),
+                        "draft_model": pick_draft_model(registry),
                     },
                 )
             if path.startswith("/api/flows/"):
@@ -211,17 +293,45 @@ def make_handler(store: FlowStore, registry: ModelRegistry, personas: PersonaLib
                 except KeyError:
                     return self._json(HTTPStatus.NOT_FOUND, {"error": "unknown flow"})
                 return self._json(HTTPStatus.OK, {"flow": raw, "source": source})
+            if path == "/api/runs":
+                flow_id = self._query().get("flow")
+                return self._json(HTTPStatus.OK, {"runs": runs.list(flow_id=flow_id)})
+            if path == "/api/decisions":
+                return self._json(HTTPStatus.OK, {"decisions": runs.decisions()})
+            if path == "/api/stats":
+                real_only = self._query().get("real") in ("1", "true")
+                return self._json(HTTPStatus.OK, runs.stats(include_rehearsals=not real_only))
             if path.startswith("/api/runs/"):
                 run_id = path.rsplit("/", 1)[-1]
-                query = urlparse(self.path).query
-                since = 0
-                for part in query.split("&"):
-                    if part.startswith("since="):
-                        since = int(part[6:] or 0)
-                run = tracker.get(run_id, since)
-                if run is None:
+                if not RUN_ID_PATTERN.match(run_id):
+                    return self._json(HTTPStatus.BAD_REQUEST, {"error": "bad run id"})
+                since = int(self._query().get("since") or 0)
+                live = tracker.get(run_id, since)
+                if live is not None and live["status"] == "running":
+                    return self._json(HTTPStatus.OK, {**live, **tracker.meta(run_id)})
+                try:
+                    data = runs.get(run_id)
+                except KeyError:
+                    if live is not None:  # finished but not saved (save failed)
+                        return self._json(HTTPStatus.OK, {**live, **tracker.meta(run_id)})
                     return self._json(HTTPStatus.NOT_FOUND, {"error": "unknown run"})
-                return self._json(HTTPStatus.OK, run)
+                events = data.get("events") or []
+                return self._json(
+                    HTTPStatus.OK,
+                    {
+                        "status": "done",
+                        "events": events[since:],
+                        "next": len(events),
+                        "record": data.get("record"),
+                        "error": None,
+                        "flow": data.get("flow"),
+                        "question": data.get("question"),
+                        "feedback": data.get("feedback") or {},
+                        "source": data.get("source"),
+                        "rehearsal": data.get("rehearsal"),
+                        "saved": True,
+                    },
+                )
             return self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
 
         def do_POST(self) -> None:  # noqa: N802
@@ -237,7 +347,8 @@ def make_handler(store: FlowStore, registry: ModelRegistry, personas: PersonaLib
                 report, info = self._validate(body.get("flow"))
                 return self._json(
                     HTTPStatus.OK,
-                    {"ok": report.ok, "errors": report.errors, "estimate": info,
+                    {"ok": report.ok, "errors": report.errors,
+                     "problems": explain_errors(report.errors), "estimate": info,
                      "yaml": to_yaml(body.get("flow") or {})},
                 )
             if path == "/api/parse-yaml":
@@ -248,7 +359,8 @@ def make_handler(store: FlowStore, registry: ModelRegistry, personas: PersonaLib
                 report, info = self._validate(raw)
                 return self._json(
                     HTTPStatus.OK,
-                    {"ok": report.ok, "errors": report.errors, "flow": raw, "estimate": info},
+                    {"ok": report.ok, "errors": report.errors,
+                     "problems": explain_errors(report.errors), "flow": raw, "estimate": info},
                 )
             if path == "/api/flows":
                 report, _ = self._validate(body.get("flow"))
@@ -263,38 +375,107 @@ def make_handler(store: FlowStore, registry: ModelRegistry, personas: PersonaLib
                 question = str(body.get("question") or "").strip()
                 if not question:
                     return self._bad(["question is empty"])
-                override = "fake" if body.get("fake") else None
+                rehearsal = bool(body.get("fake"))
+                override = "fake" if rehearsal else None
                 run_id = f"run_{uuid.uuid4().hex[:12]}"
+                raw_flow = body["flow"]
 
                 def work() -> None:
                     try:
                         result = run_flow_sync(
                             report.flow, question, registry, personas,
+                            providers=providers,
                             model_override=override,
                             on_event=lambda event: tracker.add_event(run_id, event),
                             run_id=run_id,
                         )
-                        tracker.finish(run_id, json.loads(result.record.model_dump_json()), None)
+                        record = json.loads(result.record.model_dump_json())
+                        try:
+                            runs.save(
+                                run_id, raw_flow, question, record,
+                                [json.loads(e.model_dump_json()) for e in result.events],
+                                source="builder", rehearsal=rehearsal,
+                            )
+                        except OSError:
+                            pass  # still served from memory
+                        tracker.finish(run_id, record, None)
                     except Exception as exc:  # surfaced to the UI
                         tracker.finish(run_id, None, f"{type(exc).__name__}: {exc}")
 
-                tracker.start(work, run_id)
+                tracker.start(
+                    work, run_id,
+                    {"flow": raw_flow, "question": question, "rehearsal": rehearsal,
+                     "source": "builder", "feedback": {}, "saved": False},
+                )
                 return self._json(HTTPStatus.OK, {"ok": True, "run_id": run_id})
+            if path == "/api/suggest":
+                question = str(body.get("question") or "").strip()
+                if not question:
+                    return self._bad(["question is empty"])
+                return self._json(
+                    HTTPStatus.OK,
+                    {"ok": True,
+                     "suggestions": suggest_flows(question, store, registry, personas)},
+                )
+            if path == "/api/draft":
+                question = str(body.get("question") or "").strip()
+                if not question:
+                    return self._bad(["question is empty"])
+                current = body.get("flow") if isinstance(body.get("flow"), dict) else None
+                try:
+                    result = draft_flow_sync(
+                        question, str(body.get("message") or ""), current,
+                        registry, personas, providers,
+                        model_alias=body.get("model") or None,
+                    )
+                except Exception as exc:  # provider failure, shown in the chat
+                    result = {"ok": False, "reason": "error",
+                              "errors": [f"{type(exc).__name__}: {exc}"]}
+                if not result.get("ok") and result.get("errors"):
+                    result["problems"] = explain_errors(result["errors"])
+                return self._json(HTTPStatus.OK, result)
+            if path.startswith("/api/runs/") and path.count("/") == 4:
+                _, _, _, run_id, action = path.split("/")
+                if not RUN_ID_PATTERN.match(run_id) or not runs.exists(run_id):
+                    return self._json(HTTPStatus.NOT_FOUND, {"error": "unknown run"})
+                if action == "feedback":
+                    try:
+                        feedback = runs.set_feedback(run_id, body)
+                    except (ValueError, TypeError) as exc:
+                        return self._bad([str(exc)])
+                    return self._json(HTTPStatus.OK, {"ok": True, "feedback": feedback})
+                if action == "delete":
+                    runs.delete(run_id)
+                    tracker.forget(run_id)
+                    return self._json(HTTPStatus.OK, {"ok": True})
             return self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})
 
     return Handler
 
 
-def make_server(store, registry, personas, host="127.0.0.1", port=8765) -> ThreadingHTTPServer:
-    return ThreadingHTTPServer((host, port), make_handler(store, registry, personas))
+def make_server(
+    store, registry, personas, host="127.0.0.1", port=8765, runs=None, providers=None
+) -> ThreadingHTTPServer:
+    return ThreadingHTTPServer(
+        (host, port), make_handler(store, registry, personas, runs=runs, providers=providers)
+    )
 
 
-def serve(store, registry, personas, host="127.0.0.1", port=8765, open_browser=True) -> None:
-    server = make_server(store, registry, personas, host, port)
+REHEARSAL_LATENCY_S = 0.7  # simulated thinking time per call in UI rehearsals
+
+
+def serve(
+    store, registry, personas, host="127.0.0.1", port=8765, open_browser=True, runs=None
+) -> None:
+    runs = runs or RunStore()
+    providers = default_providers()
+    providers["fake"] = FakeProvider(latency=REHEARSAL_LATENCY_S)
+    server = make_server(store, registry, personas, host, port, runs=runs, providers=providers)
     url = f"http://{'127.0.0.1' if host in ('0.0.0.0', '') else host}:{server.server_port}/"
     print(f"Flow builder running at {url}  (Ctrl+C to stop)")
     if store.user_dir:
         print(f"Saving flows to {store.user_dir.resolve()}")
+    print(f"Saving run history to {runs.dir}")
     if open_browser:
         webbrowser.open(url)
     try:
