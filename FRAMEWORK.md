@@ -45,6 +45,9 @@ python -m llm_critique.framework history
 
 # Open the app in your browser
 python -m llm_critique.framework ui
+
+# Install the decision-flow skill for Claude Code and Codex
+python -m llm_critique.framework install-skill
 ```
 
 After `pip install -e .` the same commands are available as `critique-flow ...`.
@@ -91,6 +94,61 @@ machine except the calls to the model providers you configure.
 Saved flows go to `~/.critique/flows/<id>.yaml` (change with `--flows-dir`). If you saved flows
 in `./flows` with an earlier version, move them there or pass `--flows-dir flows`. A saved flow
 with the same id as a built-in example overrides it.
+
+## Claude Code and Codex skill
+
+`critique-flow install-skill` installs a `decision-flow` skill, so Claude Code and Codex can run
+decision flows for you when you ask things like "should we...", "red-team this plan" or "get a
+few expert views on this". The skill is one folder in the open Agent Skills format, shared by
+both tools:
+
+| Where | Command | Folder |
+| --- | --- | --- |
+| Claude Code and Codex | `install-skill` | `~/.claude/skills/decision-flow` and `~/.agents/skills/decision-flow` |
+| One tool | `install-skill --target claude` (or `codex`) | as above |
+| This project only | `install-skill --scope project` | `.claude/skills/` and `.agents/skills/` here |
+| Codex builds that read `~/.codex/skills` | `install-skill --target codex --dest ~/.codex/skills` | that folder |
+| claude.ai | `install-skill --zip dist/` then upload the zip under Settings > Capabilities > Skills | |
+
+In Claude Code, start a new session and type `/decision-flow`, or just ask. In Codex, restart it,
+check `/skills`, and use `$decision-flow`. Reinstalling moves the previous copy to
+`~/.critique/skill-backups/`. `--link` symlinks to the package instead of copying, so edits to
+the skill in the repo show up at once.
+
+A copied install includes `scripts/critique-flow`, which runs this checkout with the same Python,
+so the skill works from a plain virtual environment without `pip install -e .`.
+
+The skill runs flows in one of two modes:
+
+- **Engine mode:** the skill checks setup (`doctor`), suggests flows for the question
+  (`suggest`), shows the calls, cost and providers (`estimate`), asks you before spending, then
+  runs the flow with real models (`run --budget`). Different vendors give independent views.
+  In Codex, the command needs network access approved.
+- **Host mode:** no keys, no network. The assistant plays every agent itself: `plan` gives it the
+  next calls (each with the exact persona prompt and the context that agent may see), it answers
+  them, and `record` builds the decision record with the same vote tallies and loop thresholds
+  as a real run. The record says `mode: host`, because one model played every agent: good for
+  rehearsing a flow or thinking a decision through, weaker than engine mode for real dissent.
+  On claude.ai, where the command isn't available, the skill runs the flow by hand from the
+  bundled flows and personas.
+
+Runs from the skill are saved to the same local history, so `critique-flow ui` replays them.
+
+Commands the skill uses, all with `--json`:
+
+| Command | Purpose |
+| --- | --- |
+| `doctor` | Python, the data folder, which models have keys and SDKs (never the key values), whether the skill is installed |
+| `suggest -f q.txt` | the flows that fit a question, with a reason each |
+| `estimate FLOW` | min and max calls, rough cost, models, providers the question goes to, missing keys |
+| `validate FILE` | problems with their paths, such as `steps[0].single: unknown agent 'ghost'` |
+| `schema` | the flow JSON schema, primitives, personas and models, for drafting flows |
+| `save FILE` | validate a flow and add it to `~/.critique/flows` (`--force` to replace) |
+| `plan FLOW -f q.txt --answers answers.md` | host mode: the next calls to answer |
+| `record FLOW -f q.txt --answers answers.md` | host mode: the decision record, saved to history |
+
+Exit codes: 0 ok, 2 invalid flow or input, 3 stopped by the budget or call limit (the record is
+still printed), 4 a model's API key is missing, 5 host mode still needs answers.
 
 ## Flow format
 
@@ -215,10 +273,15 @@ pytest tests/framework
 Everything runs offline with the fake model and scripted providers. When Node is installed, a
 test also round-trips every flow through the UI's JavaScript model and layout. If the `jsdom`
 package is available to Node (`npm install jsdom` somewhere on `NODE_PATH`), a smoke test
-drives every screen of the app against a running server; otherwise it is skipped.
+drives every screen of the app against a running server; otherwise it is skipped. The skill
+tests check its files against the Agent Skills format, install it into a temporary home, and
+play every built-in flow in host mode.
 
 ## Current limits
 
 - The Anthropic, OpenAI, OpenAI-compatible and Google adapters are written against the
   providers' current SDKs but have not yet been exercised against the live APIs.
 - Flows run steps one after another; branching on a result is not a primitive yet.
+- The skill has been checked against the Agent Skills format and in automated tests, not yet
+  inside a live Claude Code or Codex session. Codex has moved its user skills folder between
+  releases; if `$decision-flow` doesn't appear, install with `--dest ~/.codex/skills`.

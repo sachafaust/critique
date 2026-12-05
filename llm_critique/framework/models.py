@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 
 DEFAULT_MODELS_FILE = Path(__file__).parent / "models.yaml"
 
-PROVIDERS = ("anthropic", "openai", "openai_compatible", "google", "fake")
+PROVIDERS = ("anthropic", "openai", "openai_compatible", "google", "fake", "host")
 
 
 class ModelSpec(BaseModel):
@@ -30,7 +30,7 @@ class ModelSpec(BaseModel):
 
     def is_available(self) -> bool:
         """True when the model can be called: fake always, others when their key is set."""
-        if self.provider == "fake":
+        if self.provider in ("fake", "host"):
             return True
         return bool(self.api_key_env and os.getenv(self.api_key_env))
 

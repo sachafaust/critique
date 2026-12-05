@@ -109,6 +109,7 @@
         el("span", { text: flowName }),
         started ? el("span", { class: "muted", text: " · " + DF.dateTime(started) }) : null,
         S.rehearsal ? DF.badge("Rehearsal · offline answers, no cost", "muted") : null,
+        r && r.mode === "host" ? DF.badge("Host mode · one model played every agent", "muted") : null,
         S.status === "running" ? DF.badge("Live", "live") : null);
       const q = el("div", { class: "rh-question" }, eyebrow, el("h1", { text: S.question }));
 

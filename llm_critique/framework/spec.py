@@ -170,7 +170,12 @@ def _min_calls(steps: List[ParsedStep]) -> int:
     return total
 
 
-def estimate(flow: LoadedFlow, registry: ModelRegistry) -> Dict[str, Any]:
+def estimate(
+    flow: LoadedFlow,
+    registry: ModelRegistry,
+    model_override: Optional[str] = None,
+    agent_models: Optional[Dict[str, str]] = None,
+) -> Dict[str, Any]:
     """Call count and rough cost range, before running anything.
 
     The minimum assumes loops converge in one round; the maximum assumes they hit their limit.
@@ -180,18 +185,29 @@ def estimate(flow: LoadedFlow, registry: ModelRegistry) -> Dict[str, Any]:
     calls = sum(REGISTRY[s.primitive].estimate_calls(s.args, s.children) for s in flow.steps)
     min_calls = _min_calls(flow.steps)
     per_call = []
-    for agent in flow.spec.agents.values():
-        cost = registry.get(agent.model).cost(ESTIMATE_INPUT_TOKENS, ESTIMATE_OUTPUT_TOKENS)
-        per_call.append(cost)
+    models = {}
+    for name, agent in flow.spec.agents.items():
+        alias = model_override or (agent_models or {}).get(name) or agent.model
+        model = registry.get(alias)
+        models[name] = model
+        per_call.append(model.cost(ESTIMATE_INPUT_TOKENS, ESTIMATE_OUTPUT_TOKENS))
     known = [c for c in per_call if c is not None]
     average = sum(known) / len(known) if known else None
+    used = {m.alias: m for m in models.values()}
     return {
         "max_calls": calls,
         "min_calls": min_calls,
         "rough_cost_usd": round(average * calls, 4) if average is not None else None,
         "min_cost_usd": round(average * min_calls, 4) if average is not None else None,
         "cap_usd": flow.spec.stop.max_cost_usd,
+        "max_calls_cap": flow.spec.stop.max_calls,
         "cost_complete": len(known) == len(per_call),
+        "models": sorted(used),
+        "providers": sorted({m.provider for m in used.values()}),
+        "agent_models": {name: m.alias for name, m in models.items()},
+        "missing_keys": sorted(
+            {m.api_key_env for m in used.values() if not m.is_available() and m.api_key_env}
+        ),
         "assumed_tokens_per_call": {
             "input": ESTIMATE_INPUT_TOKENS,
             "output": ESTIMATE_OUTPUT_TOKENS,

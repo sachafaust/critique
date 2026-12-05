@@ -85,6 +85,9 @@ class DecisionRecord(BaseModel):
     dissent: List[Position] = Field(default_factory=list)
     vote: Optional[VoteResult] = None
     stop_reason: str = "completed"
+    # "engine": each agent was a real model call. "host": the agent running the skill played
+    # every agent itself, so all positions come from one model.
+    mode: str = "engine"
     iterations: Optional[int] = None
     calls: int = 0
     errors: int = 0

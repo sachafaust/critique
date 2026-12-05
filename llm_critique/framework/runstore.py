@@ -44,6 +44,7 @@ def _summary(data: Dict[str, Any]) -> Dict[str, Any]:
         "question": data.get("question") or record.get("question", ""),
         "source": data.get("source", "unknown"),
         "rehearsal": bool(data.get("rehearsal")),
+        "mode": record.get("mode") or "engine",
         "models": models,
         "recommendation": record.get("recommendation"),
         "confidence": record.get("confidence"),

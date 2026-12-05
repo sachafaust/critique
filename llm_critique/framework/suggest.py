@@ -81,8 +81,10 @@ def suggest_flows(
     limit: int = 3,
 ) -> List[Dict[str, Any]]:
     words = set(_words(question))
+    # Patterns look at every word: "should" and "or" are stopwords but signal a choice.
+    cue_words = set(re.findall(r"[a-z0-9][a-z0-9'-]*", question.lower()))
     matched_patterns = {
-        name: why for name, cues, why in PATTERNS if words.intersection(cues)
+        name: why for name, cues, why in PATTERNS if cue_words.intersection(cues)
     }
     results = []
     for item in store.list():

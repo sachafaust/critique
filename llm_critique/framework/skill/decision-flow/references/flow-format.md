@@ -1,0 +1,75 @@
+# Flow format
+
+A flow is one YAML file. `critique-flow schema --json` prints the exact JSON schema, the
+primitives and the persona and model names this install knows.
+
+```yaml
+id: launch-review               # 1-64 lowercase letters, digits, - or _
+name: Launch review
+description: Three experts review a launch plan, then vote.
+use_when: "A launch or release needs a go or no-go."   # used by `suggest`
+tags: [launch, vote]
+agents:
+  skeptic:
+    persona: richard_feynman    # optional; a persona key (see `critique-flow list`)
+    model: sonnet               # a model alias (see `critique-flow list`)
+    role: "Find the weakest assumption and test it."
+    temperature: 0.3            # optional
+    max_tokens: 2000            # optional
+  operator: {model: gpt, role: "Judge whether the team can execute this."}
+  customer: {model: gemini-flash, role: "Speak for the customer."}
+  chair: {model: opus, role: "Break ties on the merits."}
+steps:
+  - parallel: [skeptic, operator, customer]
+  - vote:
+      agents: [skeptic, operator, customer]
+      options: [go, no-go, defer]
+      method: confidence_weighted     # or majority
+      tie_break: chair
+stop: {max_cost_usd: 1.0, max_calls: 30}
+```
+
+Every agent named in a step must be defined under `agents`. Steps run top to bottom.
+
+## Primitives
+
+| Primitive | What it does | Fields |
+| --- | --- | --- |
+| `single` | One agent answers. | `agent`, `instruction`. Short form: `single: judge` |
+| `sequential` | Agents answer in order, each seeing the ones before. | `agents`, `instruction`. Short form: `sequential: [a, b]` |
+| `parallel` | Agents answer at once from the same context. | `agents`, `instruction`. Short form: `parallel: [a, b]` |
+| `synthesize` | One agent weighs every contribution and decides. | `agent`, `instruction`. Short form: `synthesize: judge` |
+| `debate_judge` | The `for` and `against` sides argue for N rounds, then a judge decides. | `for`, `against`, `judge`, `rounds` (1 to 5) |
+| `vote` | Agents vote on fixed options, with an optional tie-break agent. | `agents`, `options` (2 or more), `method` (majority or confidence_weighted), `tie_break` |
+| `iterate_until` | Repeat nested steps until agents reach a threshold, or `max` times. | `do` (steps), `until` (`agents`, `field` confidence or score, `aggregate` mean or min, `gte`), `max` (1 to 10) |
+
+## Good flows
+
+- Three to six agents with sharp, different roles. Overlapping roles add cost, not insight.
+- Mix model vendors when independent views matter; a single vendor tends to agree with itself.
+- End with a step that decides: `vote`, `synthesize`, or the judge of `debate_judge`.
+- Keep `stop.max_cost_usd` modest; `critique-flow estimate <file> --json` shows the call count
+  and a rough cost before anything runs.
+- Use `iterate_until` for drafting and red-teaming: a proposer revises until critics score it
+  high enough.
+
+## Example: red team until the plan holds
+
+```yaml
+id: plan-red-team
+name: Plan red team
+description: A planner revises until two attackers can't break the plan.
+agents:
+  planner: {model: sonnet, role: "Propose and revise the plan."}
+  attacker: {persona: caleb_sima, model: gpt, role: "Break the plan. SCORE is how well it holds."}
+  auditor: {model: gemini-flash, role: "Check the plan against its constraints. SCORE as above."}
+steps:
+  - iterate_until:
+      max: 3
+      until: {agents: [attacker, auditor], field: score, aggregate: min, gte: 0.75}
+      do:
+        - single: planner
+        - parallel: [attacker, auditor]
+  - synthesize: planner
+stop: {max_cost_usd: 1.5}
+```

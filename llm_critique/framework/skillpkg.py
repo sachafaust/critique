@@ -1,0 +1,162 @@
+"""Install the decision-flow skill for Claude Code and Codex, or build a zip for claude.ai.
+
+Both tools read the open Agent Skills format: a folder with SKILL.md. The packaged folder only
+uses frontmatter fields every surface accepts, and Codex's own settings live in
+agents/openai.yaml, which Claude ignores, so one folder serves both.
+
+A copied install also bundles the built-in flows and the personas under references/, so the
+skill can run in host mode where the critique-flow command isn't available.
+"""
+
+from __future__ import annotations
+
+import os
+import shlex
+import shutil
+import stat
+import sys
+import time
+import zipfile
+from pathlib import Path
+from typing import Dict, List, Optional, Union
+
+from .personas import PersonaLibrary
+from .spec import BUILTIN_FLOWS_DIR
+
+SKILL_NAME = "decision-flow"
+SKILL_SOURCE = Path(__file__).resolve().parent / "skill" / SKILL_NAME
+
+# Where each tool looks for user-level and project-level skills.
+TARGETS: Dict[str, Dict[str, str]] = {
+    "claude": {"user": "~/.claude/skills", "project": ".claude/skills"},
+    "codex": {"user": "~/.agents/skills", "project": ".agents/skills"},
+}
+
+
+def destination(target: str, scope: str, cwd: Optional[Path] = None) -> Path:
+    base = TARGETS[target][scope]
+    path = Path(base).expanduser() if scope == "user" else (cwd or Path.cwd()) / base
+    return path / SKILL_NAME
+
+
+def personas_markdown(personas: Optional[PersonaLibrary] = None) -> str:
+    personas = personas or PersonaLibrary()
+    parts = [
+        "# Personas",
+        "",
+        "Each persona's identity text, as the engine sends it as the system prompt. Personas are",
+        "perspectives modelled on public figures, not their actual views.",
+    ]
+    for key in personas.keys():
+        parts += ["", f"## {key}", "", personas.get(key).system_prompt()]
+    return "\n".join(parts) + "\n"
+
+
+def launcher_script() -> str:
+    """A shell script that runs this install's critique-flow with the same Python.
+
+    It lets the skill work from a plain virtual environment (pip install pydantic pyyaml)
+    without `pip install -e .` putting critique-flow on the PATH.
+    """
+    root = Path(__file__).resolve().parents[2]
+    return (
+        "#!/bin/sh\n"
+        "# Runs critique-flow from the install that wrote this skill.\n"
+        f"PYTHONPATH={shlex.quote(str(root))}${{PYTHONPATH:+:$PYTHONPATH}} "
+        f"exec {shlex.quote(sys.executable)} -m llm_critique.framework \"$@\"\n"
+    )
+
+
+def build(dest: Path, launcher: bool = True) -> List[str]:
+    """Write a complete copy of the skill into dest (which must not exist). Returns the files.
+
+    The launcher is only written for installs on this machine, never into the claude.ai zip,
+    because it holds local paths.
+    """
+    shutil.copytree(SKILL_SOURCE, dest, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    flows_dir = dest / "references" / "flows"
+    flows_dir.mkdir(parents=True, exist_ok=True)
+    for path in sorted(BUILTIN_FLOWS_DIR.glob("*.yaml")):
+        shutil.copy2(path, flows_dir / path.name)
+    (dest / "references" / "personas.md").write_text(personas_markdown(), encoding="utf-8")
+    if launcher and os.name != "nt":
+        script = dest / "scripts" / "critique-flow"
+        script.parent.mkdir(parents=True, exist_ok=True)
+        script.write_text(launcher_script(), encoding="utf-8")
+        script.chmod(script.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    return sorted(str(p.relative_to(dest)) for p in dest.rglob("*") if p.is_file())
+
+
+def _backup(path: Path, backups: Path) -> Optional[Path]:
+    if not (path.exists() or path.is_symlink()):
+        return None
+    backups.mkdir(parents=True, exist_ok=True)
+    stem = f"{path.parent.parent.name.lstrip('.')}-{path.parent.name}-{time.strftime('%Y%m%d-%H%M%S')}"
+    target = backups / stem
+    count = 1
+    while target.exists() or target.with_suffix(".link").exists():
+        target = backups / f"{stem}-{count}"
+        count += 1
+    if path.is_symlink():
+        target.with_suffix(".link").write_text(os.readlink(path), encoding="utf-8")
+        path.unlink()
+        return target.with_suffix(".link")
+    shutil.move(str(path), str(target))
+    return target
+
+
+def install(
+    targets: List[str],
+    scope: str = "user",
+    link: bool = False,
+    dest_override: Optional[Union[str, Path]] = None,
+    backups: Optional[Path] = None,
+    cwd: Optional[Path] = None,
+    dry_run: bool = False,
+) -> List[Dict[str, Optional[str]]]:
+    """Copy (or symlink) the skill into each target. An existing copy is moved to backups first.
+
+    Backups go outside the skills folder, so the tools don't load an old copy as a second skill.
+    """
+    from .runstore import critique_home
+
+    backups = backups or critique_home() / "skill-backups"
+    results = []
+    for target in targets:
+        dest = (
+            Path(dest_override).expanduser() / SKILL_NAME
+            if dest_override
+            else destination(target, scope, cwd)
+        )
+        item: Dict[str, Optional[str]] = {
+            "target": target, "path": str(dest), "mode": "link" if link else "copy",
+            "backup": None,
+        }
+        if not dry_run:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            backup = _backup(dest, backups)
+            item["backup"] = str(backup) if backup else None
+            if link:
+                dest.symlink_to(SKILL_SOURCE, target_is_directory=True)
+            else:
+                build(dest)
+        results.append(item)
+    return results
+
+
+def make_zip(path: Union[str, Path]) -> Path:
+    """A zip with decision-flow/ at its root, for uploading as a custom skill on claude.ai."""
+    import tempfile
+
+    out = Path(path).expanduser()
+    if out.is_dir() or out.suffix.lower() != ".zip":
+        out = out / f"{SKILL_NAME}.zip"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp) / SKILL_NAME
+        build(folder, launcher=False)
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+            for file in sorted(folder.rglob("*")):
+                if file.is_file():
+                    archive.write(file, Path(SKILL_NAME) / file.relative_to(folder))
+    return out

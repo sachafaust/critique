@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -28,6 +29,17 @@ from .spec import LoadedFlow
 
 class BudgetExceeded(Exception):
     pass
+
+
+class AwaitingAnswers(Exception):
+    """Raised by a provider that cannot answer yet (host mode): stops the run without a record."""
+
+
+# The call being made, for providers that need more than the prompt (host mode answers by
+# call number). Each asyncio task gets its own copy, so parallel calls don't see each other's.
+CURRENT_CALL: "contextvars.ContextVar[Optional[Contribution]]" = contextvars.ContextVar(
+    "current_call", default=None
+)
 
 
 @dataclass
@@ -171,6 +183,7 @@ class RunContext:
         started = time.perf_counter()
         try:
             provider = self.providers[model.provider]
+            CURRENT_CALL.set(contribution)
             async with self.semaphore:
                 completion = await provider.complete(
                     model,
@@ -194,6 +207,8 @@ class RunContext:
                 self.state.cost_complete = False
             else:
                 self.state.cost_usd += cost
+        except AwaitingAnswers:
+            raise
         except Exception as exc:  # provider failures are recorded, the flow continues
             contribution = contribution.model_copy(
                 update={"status": "error", "error": f"{type(exc).__name__}: {exc}"}
@@ -324,6 +339,8 @@ async def run_flow(
     stop_reason = "completed"
     try:
         await run_steps(ctx, flow.steps)
+    except AwaitingAnswers:
+        raise
     except BudgetExceeded as exc:
         stop_reason = f"budget_exceeded: {exc}"
     except Exception as exc:  # unexpected engine failure: keep what ran
