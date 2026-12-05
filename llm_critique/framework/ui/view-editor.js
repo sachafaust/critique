@@ -6,7 +6,7 @@
   const { el } = DF;
   DF.views = DF.views || {};
 
-  const PALETTE = ["parallel", "sequential", "single", "synthesize", "vote", "debate_judge", "iterate_until"];
+  const PALETTE = ["parallel", "sequential", "single", "synthesize", "vote", "debate_judge", "peer_review", "iterate_until"];
 
   DF.views.editor = async function editor(root, params) {
     await DF.loadMeta();
@@ -45,16 +45,19 @@
       onInput: (e) => { S.flow.name = e.target.value; touch(false); } });
     const validity = el("span", { class: "pill" });
     const estimatePill = el("span", { class: "pill muted" });
-    const saveBtn = DF.button("Save", save, "primary");
+    const saveBtn = DF.button("Save", save, "small");
+    const runBtn = DF.button("▶ Run and watch", () => DF.openRunDialog(DF.toRaw(S.flow)), "primary run-btn",
+      { title: "Ask a question and watch the agents talk it through. Rehearse free, or run with real models." });
+    const lastRunLink = el("span", { class: "last-run-slot" });
     const bar = el("header", { class: "editor-bar" },
       el("a", { href: "#/library", class: "back", text: "← Library" }),
       nameInput, validity, estimatePill,
       el("div", { class: "spacer" }),
-      DF.button("Undo", undo, "ghost small", { "aria-label": "Undo", title: "Undo (Ctrl+Z)" }),
-      DF.button("YAML", showYaml, "ghost small"),
-      DF.button("Save as copy", saveAs, "ghost small"),
-      saveBtn,
-      DF.button("Run", () => DF.openRunDialog(DF.toRaw(S.flow)), "accent"));
+      el("div", { class: "editor-actions" },
+        runBtn, lastRunLink, saveBtn,
+        DF.button("Undo", undo, "ghost small", { "aria-label": "Undo", title: "Undo (Ctrl+Z)" }),
+        DF.button("YAML", showYaml, "ghost small"),
+        DF.button("Save as copy", saveAs, "ghost small")));
 
     const agentsBox = el("div", { class: "agent-list" });
     const palette = el("div", { class: "palette" });
@@ -67,9 +70,13 @@
     const canvasArea = el("div", { class: "canvas-area" });
     const inspector = el("aside", { class: "inspector", "aria-label": "Inspector" });
     const problemsBar = el("div", { class: "problems-bar", role: "status" });
+    const runsBox = el("section", { class: "runs-strip", "aria-label": "Runs of this flow" });
+
+    // The latest run of this flow, drawn over the canvas, and the list of runs to replay.
+    const R = { runs: [], last: null, record: null, overlay: true };
 
     DF.clear(root).append(el("section", { class: "editor" }, bar,
-      el("div", { class: "editor-body" }, sidebar, el("div", { class: "canvas-col" }, canvasArea, problemsBar), inspector)));
+      el("div", { class: "editor-body" }, sidebar, el("div", { class: "canvas-col" }, canvasArea, problemsBar, runsBox), inspector)));
 
     root.querySelector(".editor").addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !isTyping(e)) { e.preventDefault(); undo(); }
@@ -129,13 +136,73 @@
       }, `${p.label}: ${p.message}`)));
     }
 
+    async function loadRuns() {
+      try {
+        const res = await DF.api(`/api/runs?flow=${encodeURIComponent(S.flow.id)}`);
+        R.runs = res.runs || [];
+      } catch (e) { R.runs = []; }
+      R.last = R.runs.find((r) => r.calls > 0) || null;
+      R.record = null;
+      if (R.last) {
+        try {
+          const full = await DF.api(`/api/runs/${encodeURIComponent(R.last.run_id)}?since=1000000`);
+          R.record = full.record || null;
+        } catch (e) { R.record = null; }
+      }
+      drawRuns();
+      drawCanvas();
+    }
+
+    function drawRuns() {
+      DF.clear(runsBox);
+      DF.clear(lastRunLink);
+      if (R.last) {
+        lastRunLink.append(DF.button("Replay last run", () => DF.go(`#/replay/${R.last.run_id}`), "small",
+          { title: `${R.last.question} · ${DF.when(R.last.started_at)}` }));
+      }
+      const head = el("div", { class: "runs-head" },
+        el("h2", { text: "Runs of this flow" }),
+        el("span", { class: "muted small", text: R.runs.length ? "Open one to replay the agents talking, step by step." : "" }),
+        el("span", { class: "spacer" }),
+        R.record ? el("label", { class: "toggle small" },
+          el("input", { type: "checkbox", checked: R.overlay, onChange: (e) => { R.overlay = e.target.checked; drawCanvas(); } }),
+          " Show the last run on the canvas") : null);
+      runsBox.append(head);
+      if (!R.runs.length) {
+        runsBox.append(el("div", { class: "runs-empty" },
+          el("p", {}, "No runs yet. Run it to watch each agent answer, read the others and land on a decision. ",
+            "A rehearsal is free: offline answers, same conversation."),
+          DF.button("▶ Rehearse or run", () => DF.openRunDialog(DF.toRaw(S.flow)), "primary small")));
+        return;
+      }
+      const list = el("div", { class: "run-cards" });
+      for (const r of R.runs.slice(0, 8)) {
+        list.append(el("a", { class: "run-card", href: `#/replay/${r.run_id}`, title: "Replay this run" },
+          el("div", { class: "run-card-top" },
+            el("span", { class: "muted small", text: DF.when(r.started_at) }),
+            r.rehearsal ? DF.badge("rehearsal", "muted") : null,
+            r.mode === "host" ? DF.badge("host", "muted") : null,
+            r.errors ? DF.badge(`${r.errors} failed`, "warn") : null),
+          el("div", { class: "run-card-q", text: r.question }),
+          el("div", { class: "run-card-rec" },
+            el("strong", { text: r.recommendation || "No clear recommendation" }),
+            el("span", { class: "muted small", text: " " + DF.pct(r.confidence) })),
+          el("span", { class: "run-card-go small", text: "Replay ▸" })));
+      }
+      runsBox.append(list);
+    }
+
     function drawCanvas() {
       const problemPaths = new Set(S.problems.map((p) => p.step).filter(Boolean));
+      const ov = R.overlay && R.record ? DF.runOverlay(S.flow, R.record) : null;
       const rendered = DF.renderCanvas(S.flow, {
         editable: true,
+        chipNotes: ov && ov.chipNotes, chipTones: ov && ov.chipTones, notes: ov && ov.notes,
+        doneChips: ov && ov.doneChips, loopRounds: ov && ov.loopRounds,
+        decision: ov ? ov.decision : "", ioState: ov ? { decision: ov.ioState.decision } : null,
         selected: S.selected,
         problems: problemPaths,
-        question: "your question",
+        question: ov && R.last ? R.last.question : "your question",
         onSelect: (path) => select(path),
         onInsert: (h) => chooseStep((type) => {
           if (h.inside) insertStep(type, { list: DF.findStep(S.flow.steps, h.inside).args.do, index: Infinity });
@@ -426,12 +493,24 @@
         el("div", { class: "insp-kicker", text: path.replace(/steps\[(\d+)\]/g, (m, n) => `Step ${Number(n) + 1}`).replace(/\.iterate_until\.do\[(\d+)\]/g, (m, n) => ` › ${Number(n) + 1}`) }),
         el("h2", { text: DF.stepTitle(step.type) }),
         headSentence,
-        problems.length ? el("div", { class: "problems" }, problems.map((p) => el("p", { class: "problem", text: p.message }))) : null);
+        problems.length ? el("div", { class: "problems" }, problems.map((p) => el("p", { class: "problem", text: p.message }))) : null,
+        lastRunSection(path));
       const edit = () => touch(false);
       const structural = () => touch(true);
       for (const f of prim.fields) {
         const a = step.args;
         const label = f.name === "for" ? "Argue for" : f.name === "against" ? "Argue against" : DF.titleCase(f.name);
+        if (step.type === "peer_review" && f.name === "of") {
+          if (!Array.isArray(a.of)) a.of = [];
+          inspector.append(field("Whose answers", agentsPicker(a.of, () => { touch(false); drawCanvas(); }),
+            "Leave empty to have the reviewers rank each other's answers."));
+          continue;
+        }
+        if (step.type === "peer_review" && f.name === "agents") {
+          inspector.append(field("Reviewers", agentsPicker(a.agents, () => { touch(false); drawCanvas(); }),
+            "Each sees the answers as Response A, B, C, without names, and ranks them."));
+          continue;
+        }
         if (f.kind === "agent") {
           inspector.append(field(label, agentSelect(a[f.name], (v) => { snapshot(); a[f.name] = v; structural(); }, !f.required)));
         } else if (f.kind === "agents") {
@@ -474,6 +553,27 @@
           : DF.button("Repeat this step", () => wrapInLoop(path), "small"),
         DF.button("Delete", () => removeStep(path), "danger small"));
       inspector.append(actions);
+    }
+
+    // What each agent of this step said in the last run, with a way into the replay.
+    function lastRunSection(path) {
+      if (!R.record || !R.last) return null;
+      const calls = (R.record.contributions || []).filter((c) => c.step === path);
+      if (!calls.length) return null;
+      const latest = new Map();
+      for (const c of calls) latest.set(c.agent + "|" + (c.kind || "answer"), c);
+      const colors = DF.agentColors(Object.keys(S.flow.agents));
+      const rows = [...latest.values()].map((c) => el("div", { class: "lr-row" },
+        DF.avatar(c.agent, colors[c.agent], "xs"),
+        el("strong", { text: c.agent }),
+        el("span", { class: "lr-rec", text: c.status !== "ok" ? "failed" : c.kind === "review"
+          ? ((c.ranking || []).length ? "ranked: " + c.ranking.join(" > ") : "no ranking")
+          : (c.vote || c.recommendation || "no clear answer") }),
+        c.kind !== "review" && c.confidence !== null && c.confidence !== undefined ? el("span", { class: "muted small", text: DF.pct(c.confidence) }) : null));
+      return el("div", { class: "last-run" },
+        el("div", { class: "eyebrow", text: `In the last run · ${DF.when(R.last.started_at)}` }),
+        rows,
+        DF.button("Replay this step ▸", () => DF.go(`#/replay/${R.last.run_id}/${encodeURIComponent(path)}`), "small"));
     }
 
     // ── save, YAML ──
@@ -523,8 +623,10 @@
 
     drawAgents();
     drawInspector();
+    drawRuns();
     drawCanvas();
     validate();
+    if (origin === "saved") loadRuns();
   };
 
   function starterFlow() {

@@ -206,6 +206,41 @@ DF.stripStructured = (text) =>
     .join("\n")
     .trim();
 
+const RANKING_LINE = /^[\s>*_#-]*(FINAL\s+)?RANKING[\s*_]*:/i;
+DF.stripRanking = (text) =>
+  (text || "").split("\n").filter((line) => !RANKING_LINE.test(line)).join("\n");
+
+// Replace whole-word mentions of `terms` ({text, ...}) in the text under `root` with the
+// element `make(term)` returns. Longest terms win; text inside code stays as it is.
+DF.linkMentions = function linkMentions(root, terms, make) {
+  const list = terms.filter((t) => t.text).sort((a, b) => b.text.length - a.text.length);
+  if (!list.length) return root;
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp("(?<![A-Za-z0-9_])(" + list.map((t) => esc(t.text)).join("|") + ")(?![A-Za-z0-9_])", "g");
+  const byText = new Map(list.map((t) => [t.text, t]));
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    if (node.parentNode && node.parentNode.closest && node.parentNode.closest("code, .mention")) continue;
+    const text = node.nodeValue;
+    re.lastIndex = 0;
+    if (!re.test(text)) continue;
+    re.lastIndex = 0;
+    const frag = document.createDocumentFragment();
+    let last = 0;
+    let m;
+    while ((m = re.exec(text))) {
+      if (m.index > last) frag.append(text.slice(last, m.index));
+      frag.append(make(byText.get(m[1])));
+      last = m.index + m[1].length;
+    }
+    if (last < text.length) frag.append(text.slice(last));
+    node.parentNode.replaceChild(frag, node);
+  }
+  return root;
+};
+
 function inline(text) {
   const parts = [];
   const re = /(\*\*[^*]+\*\*|`[^`]+`)/g;

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from .record import Contribution, VoteResult
+from .record import Contribution, PeerRanking, RankEntry, VoteResult
 
 if TYPE_CHECKING:  # pragma: no cover
     from .engine import RunContext
@@ -93,7 +93,9 @@ async def run_parallel(
     ctx: "RunContext", agents: List[str], instruction: str, step: ParsedStep, **kwargs: Any
 ) -> List[Contribution]:
     """Call agents concurrently against the same context snapshot."""
-    snapshot = ctx.context_snapshot()
+    snapshot = kwargs.pop("context", None)
+    if snapshot is None:
+        snapshot = ctx.context_snapshot()
     results = await asyncio.gather(
         *[
             ctx.call(agent, instruction, step, context=snapshot, **kwargs)
@@ -326,6 +328,71 @@ async def _vote(ctx: "RunContext", step: ParsedStep) -> None:
         result.tie_broken_by = args.tie_break
     ctx.state.vote = result
     ctx.emit("vote_tallied", step=step.path, **result.model_dump())
+
+
+# ── peer_review ───────────────────────────────────────────────────────────────
+
+
+class ReviewArgs(Args):
+    agents: List[str] = Field(min_length=1, json_schema_extra=_kind("agents"))
+    of: List[str] = Field(default_factory=list, json_schema_extra=_kind("agents"))
+    instruction: Optional[str] = Field(default=None, json_schema_extra=_kind("text"))
+
+
+def _letter(index: int) -> str:
+    return chr(ord("A") + index) if index < 26 else f"Z{index - 25}"
+
+
+def aggregate_rankings(
+    step: str, reviewers: List[str], candidates: List[str], labels: Dict[str, str],
+    reviews: List[Contribution],
+) -> PeerRanking:
+    by_reviewer = {c.agent: list(c.ranking) for c in reviews if c.status == "ok" and c.ranking}
+    entries = []
+    for agent in candidates:
+        places = [order.index(agent) + 1 for order in by_reviewer.values() if agent in order]
+        entries.append(
+            RankEntry(
+                agent=agent,
+                average_rank=round(sum(places) / len(places), 3) if places else None,
+                rankings=len(places),
+                first_places=sum(1 for p in places if p == 1),
+            )
+        )
+    entries.sort(key=lambda e: (e.average_rank is None, e.average_rank or 0, -e.first_places))
+    return PeerRanking(
+        step=step, reviewers=list(reviewers), candidates=list(candidates), labels=dict(labels),
+        by_reviewer=by_reviewer, ranking=entries,
+    )
+
+
+@primitive(
+    "peer_review",
+    "Each agent reviews the latest answers of the others without knowing who wrote which, "
+    "and ranks them; the rankings are averaged.",
+    ReviewArgs,
+    agent_refs=lambda a: list(dict.fromkeys([*a.agents, *a.of])),
+    estimate_calls=lambda a, c: len(a.agents),
+    shorthand="agents",
+)
+async def _peer_review(ctx: "RunContext", step: ParsedStep) -> None:
+    args: ReviewArgs = step.args  # type: ignore[assignment]
+    latest = ctx.state.latest_answers()
+    candidates = [a for a in (args.of or args.agents) if a in latest]
+    answers = [latest[a] for a in candidates]
+    labels = {agent: f"Response {_letter(i)}" for i, agent in enumerate(candidates)}
+    instruction = args.instruction or (
+        "Review each response for accuracy, insight and what it misses. Say what each gets "
+        "right and wrong, then rank them. You don't know who wrote which, so judge the content "
+        "alone, including if one of them is yours."
+    )
+    results = await run_parallel(
+        ctx, args.agents, instruction, step, kind="review",
+        **({"context": answers, "labels": labels} if answers else {}),
+    )
+    ranking = aggregate_rankings(step.path, args.agents, candidates, labels, results)
+    ctx.state.peer_ranking = ranking
+    ctx.emit("ranking_tallied", **ranking.model_dump())
 
 
 # ── iterate_until ─────────────────────────────────────────────────────────────

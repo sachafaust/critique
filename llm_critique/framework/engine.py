@@ -18,9 +18,11 @@ from .record import (
     Contribution,
     DecisionRecord,
     Event,
+    PeerRanking,
     Position,
     RunResult,
     VoteResult,
+    parse_ranking,
     parse_structured,
     utc_now,
 )
@@ -54,11 +56,20 @@ class RunState:
     loop_outcome: Optional[str] = None
     last_primitive: Optional[str] = None
     vote: Optional[VoteResult] = None
+    peer_ranking: Optional[PeerRanking] = None
 
     def latest_by_agent(self) -> Dict[str, Contribution]:
         latest: Dict[str, Contribution] = {}
         for item in self.contributions:
             if item.status == "ok":
+                latest[item.agent] = item
+        return latest
+
+    def latest_answers(self) -> Dict[str, Contribution]:
+        """Each agent's latest answer, leaving out its peer reviews."""
+        latest: Dict[str, Contribution] = {}
+        for item in self.contributions:
+            if item.status == "ok" and item.kind == "answer":
                 latest[item.agent] = item
         return latest
 
@@ -106,8 +117,12 @@ class RunContext:
             self.on_event(event)
 
     def context_snapshot(self) -> List[Contribution]:
-        """The blackboard: the latest successful contribution from each agent, oldest first."""
-        latest = self.state.latest_by_agent()
+        """The blackboard: each agent's latest answer, plus its latest peer review if it wrote
+        one, oldest first. Without peer reviews this is the latest contribution per agent."""
+        latest: Dict[Any, Contribution] = {}
+        for item in self.state.contributions:
+            if item.status == "ok":
+                latest[(item.agent, item.kind)] = item
         return sorted(latest.values(), key=lambda c: self.state.contributions.index(c))
 
     def model_for(self, agent: str) -> str:
@@ -130,6 +145,8 @@ class RunContext:
         step: ParsedStep,
         context: Optional[List[Contribution]] = None,
         options: Optional[List[str]] = None,
+        labels: Optional[Dict[str, str]] = None,
+        kind: str = "answer",
     ) -> Contribution:
         """Call one agent. The budget is checked before every call, as in f3ead-intel-hub."""
         agent_spec = self.spec.agents[agent]
@@ -151,6 +168,8 @@ class RunContext:
             instruction,
             iteration=self.state.iteration,
             options=options,
+            labels=labels,
+            ranking=kind == "review",
         )
         contribution = Contribution(
             agent=agent,
@@ -160,11 +179,13 @@ class RunContext:
             step=step.path,
             primitive=step.primitive,
             iteration=self.state.iteration,
+            kind=kind,
             call_index=call_index,
             started_ms=self.elapsed_ms(),
             instruction=instruction,
             context_from=[item.agent for item in context_items],
             options=list(options or []),
+            labels=dict(labels or {}),
             system_prompt=system,
             prompt=prompt,
         )
@@ -176,9 +197,11 @@ class RunContext:
             step=step.path,
             primitive=step.primitive,
             iteration=self.state.iteration,
+            kind=kind,
             call_index=call_index,
             instruction=instruction,
             context_from=contribution.context_from,
+            labels=contribution.labels,
         )
         started = time.perf_counter()
         try:
@@ -206,6 +229,9 @@ class RunContext:
                     "cost_usd": cost,
                     "route": completion.route
                     or ("key" if model.api_key_env else model.provider),
+                    "ranking": parse_ranking(completion.text, contribution.labels)
+                    if kind == "review"
+                    else [],
                     **parsed,
                 }
             )
@@ -233,6 +259,8 @@ class RunContext:
                 confidence=contribution.confidence,
                 score=contribution.score,
                 vote=contribution.vote,
+                kind=contribution.kind,
+                ranking=contribution.ranking,
                 input_tokens=contribution.input_tokens,
                 output_tokens=contribution.output_tokens,
                 cost_usd=contribution.cost_usd,
@@ -255,6 +283,7 @@ class RunContext:
 def _build_record(ctx: RunContext, stop_reason: str, started_at: str, elapsed_ms: float):
     state = ctx.state
     ok = [c for c in state.contributions if c.status == "ok"]
+    answers = state.latest_answers()
     positions = [
         Position(
             agent=c.agent,
@@ -264,7 +293,7 @@ def _build_record(ctx: RunContext, stop_reason: str, started_at: str, elapsed_ms
             confidence=c.confidence,
             score=c.score,
         )
-        for c in ctx.context_snapshot()
+        for c in sorted(answers.values(), key=lambda c: state.contributions.index(c))
     ]
     record = DecisionRecord(
         run_id=ctx.run_id,
@@ -283,6 +312,7 @@ def _build_record(ctx: RunContext, stop_reason: str, started_at: str, elapsed_ms
         started_at=started_at,
         finished_at=utc_now(),
         contributions=list(state.contributions),
+        peer_ranking=state.peer_ranking,
     )
     if state.last_primitive == "vote" and state.vote is not None:
         vote = state.vote
@@ -297,6 +327,27 @@ def _build_record(ctx: RunContext, stop_reason: str, started_at: str, elapsed_ms
         record.rationale = ", ".join(f"{k}: {v:g}" for k, v in vote.tally.items())
         record.dissent = [
             p for p in positions if vote.votes.get(p.agent) not in (None, vote.winner)
+        ]
+    elif (
+        state.last_primitive == "peer_review"
+        and state.peer_ranking is not None
+        and state.peer_ranking.leader in answers
+    ):
+        # A flow that ends on a peer review goes with the answer its peers ranked best.
+        ranking = state.peer_ranking
+        best = answers[ranking.leader]  # type: ignore[index]
+        record.recommendation = best.recommendation
+        record.confidence = best.confidence
+        record.decided_by = f"peer review (ranked best: {best.agent})"
+        record.rationale = "\n".join(
+            f"{i}. {entry.agent}: average rank {entry.average_rank:.2f} from "
+            f"{entry.rankings} reviewer(s)"
+            for i, entry in enumerate(ranking.ranking, 1)
+            if entry.average_rank is not None
+        )
+        record.dissent = [
+            p for p in positions if p.recommendation and best.recommendation
+            and p.recommendation.strip().lower() != best.recommendation.strip().lower()
         ]
     elif ok:
         final = ok[-1]

@@ -213,3 +213,94 @@ def test_compare_flows():
     )
     rows = summary_rows(results)
     assert [r["flow"] for r in rows] == ["design-debate", "panel-vote"]
+
+
+# ── blind peer review ─────────────────────────────────────────────────────────
+
+
+def test_parse_ranking_reads_the_last_ranking_line():
+    from llm_critique.framework.record import parse_ranking
+
+    labels = {"a": "Response A", "b": "Response B", "c": "Response C"}
+    text = "I compared Response A and Response C.\nRANKING: Response C > Response A > Response B\nRECOMMENDATION: Go"
+    assert parse_ranking(text, labels) == ["c", "a", "b"]
+    numbered = "Thoughts on Response B.\nFINAL RANKING:\n1. Response B\n2. Response B\n3. Response Z\n4. Response A"
+    assert parse_ranking(numbered, labels) == ["b", "a"]
+    assert parse_ranking("No ranking here, Response A is fine.", labels) == []
+
+
+def test_aggregate_rankings_average_place_and_first_places():
+    from llm_critique.framework.primitives import aggregate_rankings
+    from llm_critique.framework.record import Contribution
+
+    def review(agent, ranking, status="ok"):
+        return Contribution(agent=agent, model="fake", step="steps[1]", primitive="peer_review",
+                            kind="review", status=status, ranking=ranking)
+
+    labels = {"a": "Response A", "b": "Response B"}
+    result = aggregate_rankings("steps[1]", ["a", "b", "c", "d"], ["a", "b"], labels,
+                                [review("a", ["b", "a"]), review("b", ["b", "a"]), review("c", []),
+                                 review("d", ["a", "b"], status="error")])
+    assert set(result.by_reviewer) == {"a", "b"}
+    assert result.leader == "b"
+    first = result.ranking[0]
+    assert first.agent == "b" and first.average_rank == 1.0 and first.first_places == 2 and first.rankings == 2
+    assert result.ranking[1].average_rank == 2.0
+
+
+def ranking_reviewer(order):
+    """Members answer; in review each ranks the labels in the given agent order."""
+
+    def respond(system, prompt):
+        if "Responses to review" not in prompt:
+            return answer("Ship" if "alpha" in system else "Wait", 0.7)
+        labels = {}
+        for line in prompt.splitlines():
+            if line.startswith("### Response "):
+                labels[line.split()[2]] = line
+        letters = sorted(labels)
+        return "Response A is thinner.\nRANKING: " + " > ".join(f"Response {letters[i]}" for i in order) + "\nRECOMMENDATION: Ship\nCONFIDENCE: 0.6"
+
+    return respond
+
+
+def test_peer_review_is_blind_and_feeds_the_synthesizer():
+    provider = ScriptedProvider(ranking_reviewer([1, 0, 2]))
+    result = run(flow([{"parallel": ["a", "b", "c"]}, {"peer_review": ["a", "b", "c"]}, {"synthesize": "judge"}]), provider)
+    record = result.record
+    reviews = [c for c in provider.calls[3:6]]
+    for call in reviews:
+        assert "Responses to review" in call["prompt"]
+        assert "RANKING" in call["prompt"]
+        # blind: the reviewer sees labels, not the authors' names or roles
+        assert "### a" not in call["prompt"] and "beta" not in call["prompt"].split("Responses to review")[1]
+    assert record.peer_ranking is not None
+    assert len(record.peer_ranking.by_reviewer) == 3
+    assert all(len(r) == 3 for r in record.peer_ranking.by_reviewer.values())
+    assert record.peer_ranking.leader == record.peer_ranking.ranking[0].agent
+    chair = provider.calls[-1]["prompt"]
+    assert "peer review" in chair and "Response A = " in chair
+    kinds = [c.kind for c in record.contributions]
+    assert kinds.count("review") == 3
+    # positions come from answers, not from reviews
+    assert len(record.positions) == 4
+    events = [e.type for e in result.events]
+    assert "ranking_tallied" in events
+    done = [e for e in result.events if e.type == "agent_completed" and e.data.get("kind") == "review"]
+    assert len(done) == 3 and all(e.data["ranking"] for e in done)
+
+
+def test_flow_ending_on_peer_review_goes_with_the_best_ranked_answer():
+    provider = ScriptedProvider(ranking_reviewer([2, 1, 0]))
+    record = run(flow([{"parallel": ["a", "b", "c"]}, {"peer_review": {"agents": ["a", "b", "c"]}}]), provider).record
+    leader = record.peer_ranking.leader
+    assert record.decided_by.startswith("peer review") and leader in record.decided_by
+    assert "average" in record.rationale.lower() or "ranked" in record.rationale.lower()
+
+
+def test_council_runs_offline_with_a_peer_ranking():
+    raw, _ = FlowStore().load_raw("council")
+    record = run(validate_flow(raw, registry(), PERSONAS).flow, FakeProvider(), model_override="fake").record
+    assert record.stop_reason == "completed"
+    assert record.peer_ranking and len(record.peer_ranking.ranking) == 3
+    assert record.decided_by == "chair"

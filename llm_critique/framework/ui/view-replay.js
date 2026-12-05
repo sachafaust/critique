@@ -15,11 +15,11 @@
   // Turn-by-turn pacing at 1×, in ms per event.
   const PACE = {
     run_started: 300, step_started: 260, step_completed: 120, agent_started: 380,
-    agent_completed: 1000, agent_error: 700, vote_tallied: 900, iteration_started: 320,
+    agent_completed: 1000, agent_error: 700, vote_tallied: 900, ranking_tallied: 1100, iteration_started: 320,
     iteration_completed: 800, budget_exceeded: 800, run_completed: 700,
   };
   // Events the step buttons stop on.
-  const STOPS = new Set(["agent_completed", "agent_error", "vote_tallied", "iteration_completed", "budget_exceeded", "run_completed"]);
+  const STOPS = new Set(["agent_completed", "agent_error", "vote_tallied", "ranking_tallied", "iteration_completed", "budget_exceeded", "run_completed"]);
   const SPEEDS = [1, 2, 4, 8];
 
   function stepLabel(path) {
@@ -67,6 +67,9 @@
       playing: false,
       speed: 1,
       mode: "order", // order | time
+      pane: "chat", // chat | stages
+      layout: "tabs", // tabs | columns (stages view)
+      stageTab: new Map(),
       follow: first.status === "running",
       selectedCall: null,
       view: {},
@@ -80,6 +83,8 @@
 
     // Model built from events: conversation items, calls by index, lanes for the timeline.
     const M = { items: [], calls: new Map(), stepItems: new Map(), lanes: [], bands: [], openBands: new Map(), stops: [] };
+    // Each agent's stance per step ("step|agent" -> recommendation or vote), to tone the canvas.
+    const finalPositions = new Map();
 
     // ── layout ─────────────────────────────────────────────────────────────────
     const head = el("header", { class: "replay-head" });
@@ -87,11 +92,27 @@
     const timelineBox = el("section", { class: "replay-timeline", "aria-label": "Timeline" });
     const controls = el("div", { class: "replay-controls", role: "toolbar", "aria-label": "Replay controls" });
     const conv = el("section", { class: "conversation", "aria-label": "Conversation", "aria-live": "polite" });
+    const stagesBox = el("section", { class: "stages is-hidden", "aria-label": "Stages side by side" });
+    const paneSeg = el("div", { class: "seg", role: "group", "aria-label": "How to show the run" });
+    const paneHint = el("span", { class: "muted small" });
     const convWrap = el("div", { class: "conversation-col" },
-      el("div", { class: "conv-head" },
-        el("h2", { text: "Conversation" }),
-        el("span", { class: "muted small", text: "Click a message to jump there. Hover “Saw” to see the context it had." })),
-      conv);
+      el("div", { class: "conv-head" }, paneSeg, paneHint),
+      conv, stagesBox);
+
+    function drawPaneSwitch() {
+      DF.clear(paneSeg);
+      [["chat", "Conversation"], ["stages", "Stages"]].forEach(([k, label]) => {
+        paneSeg.append(el("button", {
+          type: "button", class: "seg-btn" + (S.pane === k ? " on" : ""), "aria-pressed": S.pane === k ? "true" : "false",
+          onClick: () => { S.pane = k; drawPaneSwitch(); render(false); },
+        }, label));
+      });
+      paneHint.textContent = S.pane === "chat"
+        ? "The agents in order. Names in a message link to what that agent said; “Read” shows whose answers it had."
+        : "Each step as a stage, every agent's answer one tab away, peer rankings and the decision at the end.";
+      conv.classList.toggle("is-hidden", S.pane !== "chat");
+      stagesBox.classList.toggle("is-hidden", S.pane !== "stages");
+    }
     root.append(el("div", { class: "replay" },
       head,
       el("div", { class: "replay-body" },
@@ -234,6 +255,7 @@
         kind: "call", start: idx, end: undefined, ci: d.call_index, agent: d.agent, step: d.step,
         iteration: d.iteration, startData: d, endData: null, error: null, t0: e.t_ms || 0, t1: null,
       };
+      const review = d.kind === "review";
       const headEl = el("button", {
         type: "button", class: "bubble-head",
         "aria-label": `${d.agent}: jump the replay to this message`,
@@ -241,13 +263,15 @@
       },
         DF.avatar(d.agent, hue),
         el("span", { class: "who" },
-          el("strong", { text: d.agent }),
+          el("strong", {}, d.agent, review ? DF.badge("blind peer review", "review") : null),
           el("span", { class: "muted small", text: [persona ? DF.personaName(persona) : "", DF.modelLabel(d.model)].filter(Boolean).join(" · ") })),
         timeEl);
       const ctx = d.context_from || [];
-      saw.append(el("span", { class: "saw-label", text: "Saw" }));
+      const labels = d.labels || {};
+      saw.append(el("span", { class: "saw-label", text: review ? "Read blind" : "Read" }));
       if (!ctx.length) saw.append(el("span", { class: "muted small", text: "only the question" }));
       for (const name of ctx) {
+        const shownAs = labels[name];
         const chip = el("button", {
           type: "button", class: "saw-chip", style: DF.hueStyle(hueOf(name)),
           onMouseenter: () => highlightContext(item, name, true),
@@ -255,12 +279,13 @@
           onFocus: () => highlightContext(item, name, true),
           onBlur: () => highlightContext(item, name, false),
           onClick: () => { const src = contextSource(item, name); if (src) scrollToItem(src, true); },
-        }, name);
+          title: shownAs ? `Shown to ${d.agent} as “${shownAs}”, without the name` : `${d.agent} read ${name}'s latest answer`,
+        }, shownAs ? `${shownAs.replace("Response ", "")} · ${name}` : name);
         saw.append(chip);
       }
       more.addEventListener("toggle", () => { if (more.open) fillDetails(item, more); });
       item.node = el("article", {
-        class: `bubble-row side-${side}`, "data-ci": String(d.call_index), style: DF.hueStyle(hue),
+        class: `bubble-row side-${review ? "center" : side}${review ? " is-review" : ""}`, "data-ci": String(d.call_index), style: DF.hueStyle(hue),
       }, el("div", { class: "bubble" }, headEl, saw, body, outcome, more));
       item.parts = { timeEl, body, outcome, more };
       M.calls.set(d.call_index, item);
@@ -285,19 +310,50 @@
         item.node.classList.add("is-error");
         body.append(el("p", { class: "error-text", text: item.error }));
       } else {
-        body.append(DF.markdown(DF.stripStructured(d.text || "")));
-        if (d.recommendation) outcome.append(el("span", { class: "rec-pill", title: "Recommendation", text: d.recommendation }));
-        if (d.confidence !== null && d.confidence !== undefined) {
-          outcome.append(el("span", { class: "conf", title: "Confidence" }, DF.bar(d.confidence), el("span", { text: DF.pct(d.confidence) })));
-        }
-        if (d.vote) outcome.append(DF.badge("votes " + d.vote, "vote"));
-        if (d.score !== null && d.score !== undefined) outcome.append(DF.badge("score " + DF.pct(d.score), "muted"));
-        if (d.route === "claude_code") outcome.append(DF.badge("via your Claude Code login", "muted"));
-        if (d.route === "codex") outcome.append(DF.badge("via your Codex login", "muted"));
-        if (!d.recommendation && d.confidence === null) outcome.append(DF.badge("no structured answer", "warn"));
+        body.append(messageBody(item, d.text));
+        fillOutcome(outcome, d);
       }
       renderCallTime(item);
       markAgreement(item);
+    }
+
+    // The answer text, with agent names (and a reviewer's "Response A" labels) turned into
+    // links to what that agent said, so you can follow who is answering whom.
+    function messageBody(item, text) {
+      const root = DF.markdown(DF.stripStructured(DF.stripRanking(text || "")));
+      const terms = [];
+      for (const name of Object.keys(colors)) terms.push({ text: name, agent: name });
+      for (const [agent, label] of Object.entries((item.startData && item.startData.labels) || {})) {
+        terms.push({ text: label, agent, label });
+      }
+      DF.linkMentions(root, terms, (term) => {
+        const src = contextSource(item, term.agent);
+        return el("button", {
+          type: "button", class: "mention", style: DF.hueStyle(hueOf(term.agent)),
+          title: term.label ? `${term.label} was ${term.agent}'s answer (the reviewer didn't see the name)` : `Jump to what ${term.agent} said`,
+          onClick: (ev) => { ev.stopPropagation(); if (src) scrollToItem(src, true); else DF.toast(`${term.agent} hadn't spoken yet here`); },
+        }, term.label ? el("span", { class: "mention-label", text: term.label.replace("Response ", "") }) : null, term.agent);
+      });
+      return root;
+    }
+
+    function fillOutcome(outcome, d) {
+      if (d.kind === "review" && (d.ranking || []).length) {
+        outcome.append(el("span", { class: "rank-label small muted", text: "Ranked" }),
+          ...d.ranking.map((agent, i) => el("span", { class: "rank-chip", style: DF.hueStyle(hueOf(agent)) },
+            el("b", { text: String(i + 1) }), agent)));
+      } else if (d.kind === "review") {
+        outcome.append(DF.badge("no ranking found", "warn"));
+      }
+      if (d.recommendation) outcome.append(el("span", { class: "rec-pill", title: "Recommendation", text: d.recommendation }));
+      if (d.confidence !== null && d.confidence !== undefined) {
+        outcome.append(el("span", { class: "conf", title: "Confidence" }, DF.bar(d.confidence), el("span", { text: DF.pct(d.confidence) })));
+      }
+      if (d.vote) outcome.append(DF.badge("votes " + d.vote, "vote"));
+      if (d.score !== null && d.score !== undefined) outcome.append(DF.badge("score " + DF.pct(d.score), "muted"));
+      if (d.route === "claude_code") outcome.append(DF.badge("via your Claude Code login", "muted"));
+      if (d.route === "codex") outcome.append(DF.badge("via your Codex login", "muted"));
+      if (!d.recommendation && d.confidence === null && d.kind !== "review") outcome.append(DF.badge("no structured answer", "warn"));
     }
 
     function renderCallTime(item) {
@@ -354,6 +410,33 @@
             d.tie ? DF.badge(d.tie_broken_by ? `tie broken by ${d.tie_broken_by}` : "tie", "warn") : null),
           el("div", { class: "tally" }, rows),
           voters.length ? el("div", { class: "voters" }, voters) : null),
+      });
+    }
+
+    function rankingItem(idx, d) {
+      const n = Math.max(2, (d.candidates || []).length);
+      const ranked = (d.ranking || []);
+      const best = ranked.find((e) => e.average_rank !== null && e.average_rank !== undefined);
+      const rows = ranked.map((e, i) => el("div", { class: "tally-row" + (best && e.agent === best.agent ? " winner" : "") },
+        el("span", { class: "tally-opt" }, el("b", { class: "place", text: `#${i + 1}` }), DF.avatar(e.agent, hueOf(e.agent), "xs"), e.agent),
+        DF.bar(e.average_rank === null || e.average_rank === undefined ? 0 : (n - e.average_rank) / (n - 1), best && e.agent === best.agent ? "win" : ""),
+        el("span", { class: "tally-n", title: "Average place, 1 is best",
+          text: e.average_rank === null || e.average_rank === undefined ? "unranked" : `avg ${Number(e.average_rank).toFixed(2)}${e.first_places ? ` · ${e.first_places}× first` : ""}` })));
+      const ballots = Object.entries(d.by_reviewer || {}).map(([reviewer, order]) =>
+        el("div", { class: "ballot" },
+          DF.avatar(reviewer, hueOf(reviewer), "xs"),
+          el("span", { class: "ballot-who", text: reviewer }),
+          el("span", { class: "ballot-order" }, order.map((agent, i) => [
+            i ? el("span", { class: "muted", text: " > " }) : null,
+            el("span", { class: "rank-chip", style: DF.hueStyle(hueOf(agent)) }, agent, agent === reviewer ? el("i", { text: " (own)" }) : null)]))));
+      return addItem({
+        kind: "ranking", start: idx, path: d.step, data: d,
+        node: el("div", { class: "outcome-card ranking-card" },
+          el("div", { class: "oc-head" }, el("span", { class: "oc-kind", text: `${stepLabel(d.step)} · blind peer ranking` }),
+            el("strong", { text: best ? `${best.agent} ranked best` : "No usable rankings" })),
+          el("p", { class: "small muted", text: "Each reviewer saw the answers as Response A, B, C without names and ranked them. Lower average place is better." }),
+          el("div", { class: "tally" }, rows),
+          ballots.length ? el("details", { class: "ballots" }, el("summary", { text: "How each reviewer ranked them" }), ballots) : null),
       });
     }
 
@@ -494,9 +577,13 @@
           }
           case "iteration_started": roundItem(idx, d); break;
           case "agent_started": callItem(idx, e); break;
-          case "agent_completed": finishCall(idx, e, true); break;
+          case "agent_completed":
+            finishCall(idx, e, true);
+            if (d.kind !== "review" && (d.vote || d.recommendation)) finalPositions.set(`${d.step}|${d.agent}`, d.vote || d.recommendation);
+            break;
           case "agent_error": finishCall(idx, e, false); break;
           case "vote_tallied": voteItem(idx, d); break;
+          case "ranking_tallied": rankingItem(idx, d); break;
           case "iteration_completed": roundResultItem(idx, d); break;
           case "budget_exceeded": budgetItem(idx, d); break;
           case "run_completed": finalItem(idx, d); break;
@@ -517,6 +604,11 @@
       const activeChips = new Set();
       const doneChips = new Set();
       const ioState = {};
+      const chipNotes = {};
+      const chipTones = {};
+      const notes = {};
+      const lastDone = {}; // agent -> chip key of its latest finished answer
+      let links = [];
       let decision = "";
       for (let i = 0; i < c && i < S.events.length; i++) {
         const e = S.events[i];
@@ -525,9 +617,47 @@
           case "run_started": ioState.question = "active"; break;
           case "step_started": states[d.step] = "active"; ioState.question = "done"; break;
           case "step_completed": if (states[d.step] !== "error") states[d.step] = "done"; break;
-          case "agent_started": activeChips.add(`${d.step}|${d.agent}`); break;
-          case "agent_completed": activeChips.delete(`${d.step}|${d.agent}`); doneChips.add(`${d.step}|${d.agent}`); break;
-          case "agent_error": activeChips.delete(`${d.step}|${d.agent}`); states[d.step] = "error"; break;
+          case "agent_started": {
+            const key = `${d.step}|${d.agent}`;
+            activeChips.add(key);
+            // Who this agent is reading: a live link from each answer in its context.
+            for (const from of d.context_from || []) {
+              if (lastDone[from] && lastDone[from] !== key) links.push({ from: lastDone[from], to: key, agent: from });
+            }
+            break;
+          }
+          case "agent_completed": {
+            const key = `${d.step}|${d.agent}`;
+            activeChips.delete(key);
+            doneChips.add(key);
+            links = links.filter((l) => l.to !== key);
+            if (d.kind !== "review") {
+              lastDone[d.agent] = key;
+              if (d.vote) chipNotes[key] = String(d.vote).slice(0, 11);
+              else if (d.confidence !== null && d.confidence !== undefined) chipNotes[key] = DF.pct(d.confidence);
+              else if (d.score !== null && d.score !== undefined) chipNotes[key] = "score " + DF.pct(d.score);
+            } else {
+              chipNotes[key] = "ranked";
+            }
+            break;
+          }
+          case "agent_error": {
+            const key = `${d.step}|${d.agent}`;
+            activeChips.delete(key);
+            links = links.filter((l) => l.to !== key);
+            states[d.step] = "error";
+            break;
+          }
+          case "ranking_tallied": {
+            (d.ranking || []).forEach((e2, n) => {
+              if (e2.average_rank !== null && e2.average_rank !== undefined && (d.reviewers || []).includes(e2.agent)) {
+                chipNotes[`${d.step}|${e2.agent}`] = `#${n + 1} · ${Number(e2.average_rank).toFixed(1)}`;
+              }
+            });
+            const top = (d.ranking || []).find((e2) => e2.average_rank !== null && e2.average_rank !== undefined);
+            if (top) notes[d.step] = "Ranked best: " + top.agent;
+            break;
+          }
           case "iteration_started": loopRounds[d.step] = `round ${d.iteration}`; break;
           case "iteration_completed":
             loopRounds[d.step] = `round ${d.iteration} · ${d.measured === null || d.measured === undefined ? "–" : DF.pct(d.measured)}/${DF.pct(d.threshold)}${d.met ? " ✓" : ""}`;
@@ -539,7 +669,14 @@
           default: break;
         }
       }
-      return { states, loopRounds, tallies, activeChips, doneChips, ioState, decision };
+      if (decision) {
+        for (const key of Object.keys(chipNotes)) {
+          const ev = finalPositions.get(key);
+          if (ev) chipTones[key] = sameRec(decision, ev) ? "agree" : "dissent";
+        }
+      }
+      const feedingChips = new Set(links.map((l) => l.from));
+      return { states, loopRounds, tallies, activeChips, doneChips, ioState, decision, chipNotes, chipTones, notes, links, feedingChips };
     }
 
     function drawCanvas() {
@@ -552,6 +689,8 @@
         colors,
         states: st.states, loopRounds: st.loopRounds, tallies: st.tallies,
         activeChips: st.activeChips, doneChips: st.doneChips,
+        chipNotes: st.chipNotes, chipTones: st.chipTones, notes: st.notes,
+        links: st.links, feedingChips: st.feedingChips,
         ioState: st.ioState, question: S.question, decision: st.decision,
         selected: S.selectedCall ? S.selectedCall.step : null,
         onSelect: (path) => { if (path) jumpToStep(path); },
@@ -804,8 +943,116 @@
       drawCanvas();
       syncTimeline();
       syncConversation();
+      drawStages();
       syncControls();
-      if (auto) scrollToLatest();
+      if (auto && S.pane === "chat") scrollToLatest();
+    }
+
+    // ── stages: each top-level step as a stage, its agents one tab (or column) away ──
+    const topPath = (p) => { const m = String(p || "").match(/^steps\[\d+\]/); return m ? m[0] : null; };
+
+    function drawStages() {
+      if (S.pane !== "stages") return;
+      const keepScroll = stagesBox.scrollTop;
+      DF.clear(stagesBox);
+      const layoutSeg = el("div", { class: "seg", role: "group", "aria-label": "Stage layout" });
+      [["tabs", "Tabs"], ["columns", "Side by side"]].forEach(([k, label]) => layoutSeg.append(el("button", {
+        type: "button", class: "seg-btn" + (S.layout === k ? " on" : ""), "aria-pressed": S.layout === k ? "true" : "false",
+        onClick: () => { S.layout = k; drawStages(); },
+      }, label)));
+      stagesBox.append(el("div", { class: "stages-tools" }, el("span", { class: "muted small", text: "Show each stage's answers as" }), layoutSeg));
+      stagesBox.append(el("div", { class: "stage-question" }, el("span", { class: "eyebrow", text: "Question" }), el("strong", { text: S.question })));
+
+      const groups = new Map();
+      const group = (path) => {
+        if (!groups.has(path)) groups.set(path, { path, calls: [], cards: [] });
+        return groups.get(path);
+      };
+      let finalShown = null;
+      for (const item of M.items) {
+        if (item.start >= S.cursor) continue;
+        if (item.kind === "call") group(topPath(item.step)).calls.push(item);
+        else if (item.kind === "vote" || item.kind === "ranking" || item.kind === "roundResult") group(topPath(item.path)).cards.push(item);
+        else if (item.kind === "step" && isTopLevel(item.path)) group(item.path);
+        else if (item.kind === "final") finalShown = item;
+      }
+      let n = 0;
+      for (const g of groups.values()) {
+        n += 1;
+        const step = S.flow ? DF.findStep(S.flow.steps, g.path) : null;
+        const title = step ? (step.type === "iterate_until" ? "Repeat · " + DF.untilText(step.args) : DF.stepTitle(step.type)) : stepLabel(g.path);
+        const card = el("section", { class: "stage-card" + (step ? " prim-" + step.type : "") },
+          el("div", { class: "stage-head" },
+            el("span", { class: "stage-num", text: `Stage ${n}` }),
+            el("h3", { text: title }),
+            step ? el("span", { class: "muted small", text: DF.describeStep(step) }) : null,
+            el("button", { type: "button", class: "btn ghost small", onClick: () => { S.pane = "chat"; drawPaneSwitch(); render(false); jumpToStep(g.path); } }, "In the conversation ▸")));
+        if (g.calls.length) card.append(S.layout === "columns" ? stageColumns(g) : stageTabs(g));
+        for (const c of g.cards) {
+          const copy = c.node.cloneNode(true);
+          copy.classList.remove("is-hidden", "is-latest", "flash");
+          card.append(copy);
+        }
+        stagesBox.append(card);
+      }
+      if (finalShown) {
+        const copy = finalShown.node.cloneNode(true);
+        copy.classList.remove("is-hidden", "is-latest", "flash");
+        stagesBox.append(el("section", { class: "stage-card stage-final" },
+          el("div", { class: "stage-head" }, el("span", { class: "stage-num", text: "Decision" }), el("h3", { text: "Where they landed" })),
+          copy));
+      }
+      if (!groups.size && !finalShown) stagesBox.append(el("p", { class: "muted pad", text: "Nothing has happened yet at this point of the replay. Press Play." }));
+      stagesBox.scrollTop = keepScroll;
+    }
+
+    function callLabel(item) {
+      return item.agent + (item.iteration ? ` · round ${item.iteration}` : "") + (item.startData.kind === "review" ? " · review" : "");
+    }
+
+    function callPanel(item) {
+      const d = item.startData;
+      const spec = S.flow && S.flow.agents[item.agent];
+      const persona = d.persona || (spec && spec.persona);
+      const running = item.end === undefined || item.end >= S.cursor;
+      const outcome = el("div", { class: "bubble-outcome" });
+      let body;
+      if (running) body = el("p", { class: "muted", text: "Thinking…" });
+      else if (item.error) body = el("p", { class: "error-text", text: item.error });
+      else { body = messageBody(item, item.endData.text); fillOutcome(outcome, item.endData); }
+      const ctx = d.context_from || [];
+      const labels = d.labels || {};
+      return el("div", { class: "stage-panel", style: DF.hueStyle(hueOf(item.agent)) },
+        el("div", { class: "stage-who" },
+          DF.avatar(item.agent, hueOf(item.agent), "sm"),
+          el("div", {},
+            el("strong", { text: item.agent }),
+            el("div", { class: "muted small", text: [persona ? DF.personaName(persona) : "", DF.modelLabel(d.model)].filter(Boolean).join(" · ") })),
+          el("span", { class: "spacer" }),
+          el("button", { type: "button", class: "btn ghost small", onClick: () => { S.pane = "chat"; drawPaneSwitch(); selectCall(item, true); } }, "Open ▸")),
+        el("div", { class: "stage-read small muted" },
+          ctx.length ? (d.kind === "review" ? "Read blind: " : "Read: ") + ctx.map((a) => labels[a] ? `${labels[a]} (${a})` : a).join(", ") : "Read only the question"),
+        el("div", { class: "bubble-body" }, body),
+        outcome);
+    }
+
+    function stageTabs(g) {
+      const selected = g.calls.find((c) => c.ci === S.stageTab.get(g.path)) || g.calls[0];
+      const tabs = el("div", { class: "stage-tabs", role: "tablist" });
+      for (const c of g.calls) {
+        const running = c.end === undefined || c.end >= S.cursor;
+        tabs.append(el("button", {
+          type: "button", role: "tab", class: "stage-tab" + (c === selected ? " on" : "") + (running ? " running" : "") + (c.error ? " failed" : ""),
+          "aria-selected": c === selected ? "true" : "false", style: DF.hueStyle(hueOf(c.agent)),
+          onClick: () => { S.stageTab.set(g.path, c.ci); drawStages(); },
+        }, DF.avatar(c.agent, hueOf(c.agent), "xs"), callLabel(c)));
+      }
+      return el("div", { class: "stage-body" }, tabs, callPanel(selected));
+    }
+
+    function stageColumns(g) {
+      return el("div", { class: "stage-columns" }, g.calls.map((c) => el("div", { class: "stage-col" },
+        el("div", { class: "stage-col-head small muted", text: callLabel(c) }), callPanel(c))));
     }
 
     function scrollToLatest() {
@@ -931,6 +1178,7 @@
     });
 
     // ── first paint ────────────────────────────────────────────────────────────
+    drawPaneSwitch();
     questionItem();
     ingest(first.events || []);
     S.cursor = S.events.length; // a finished run opens on the whole conversation
@@ -942,5 +1190,6 @@
     render(S.follow);
     if (S.status === "running") pollTimer = setTimeout(poll, 300);
     else conv.scrollTop = 0;
+    if (params.step) setTimeout(() => jumpToStep(params.step), 50);
   };
 })();

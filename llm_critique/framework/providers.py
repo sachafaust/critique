@@ -209,6 +209,19 @@ class FakeProvider:
         ]
         if options:
             lines.append(f"VOTE: {position}")
+        if "RANKING:" in prompt:
+            # Peer review: rank the anonymous responses in an order that varies by reviewer.
+            letters = sorted(set(re.findall(r"^### Response ([A-Z])$", prompt, re.MULTILINE)))
+            if letters:
+                shift = identity % len(letters)
+                order = letters[shift:] + letters[:shift]
+                if (digest // 3) % 2:
+                    order = order[:1] + order[1:][::-1]
+                lines[3:3] = [
+                    f"- Response {order[0]} is the most complete; Response {order[-1]} skips "
+                    "the hardest constraint.",
+                ]
+                lines.append("RANKING: " + " > ".join(f"Response {x}" for x in order))
         text = "\n".join(lines)
         return Completion(
             text=text,

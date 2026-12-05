@@ -8,8 +8,12 @@
 
   const PRIM_HUE = {
     single: 220, sequential: 205, parallel: 170, synthesize: 270,
-    debate_judge: 340, vote: 30, iterate_until: 48,
+    debate_judge: 340, vote: 30, iterate_until: 48, peer_review: 300,
   };
+
+  function initials(name) {
+    return (name || "?").split(/[\s_-]+/).filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join("") || "?";
+  }
 
   function trunc(text, max) {
     text = String(text || "");
@@ -29,18 +33,33 @@
     const key = `${path}|${name}`;
     const active = opts.activeChips && opts.activeChips.has(key);
     const done = opts.doneChips && opts.doneChips.has(key);
+    const feeding = opts.feedingChips && opts.feedingChips.has(key);
+    const tone = opts.chipTones && opts.chipTones[key];
+    const note = opts.chipNotes && opts.chipNotes[key];
     const g = svg("g", {
-      class: "chip" + (known ? "" : " chip-missing") + (active ? " chip-active" : "") + (done ? " chip-done" : ""),
+      class: "chip" + (known ? "" : " chip-missing") + (active ? " chip-active" : "") + (done ? " chip-done" : "") +
+        (feeding ? " chip-feeding" : "") + (tone ? " chip-" + tone : ""),
       style: DF.hueStyle(hue),
+      "data-chip": key,
     });
-    g.append(svg("rect", { x, y, width: w, height: DF.G.chipH - 4, rx: 6 }));
-    g.append(svg("circle", { class: "chip-dot", cx: x + 11, cy: y + (DF.G.chipH - 4) / 2, r: 4.5 }));
+    const h = DF.G.chipH - 4;
+    g.append(svg("rect", { x, y, width: w, height: h, rx: 6 }));
+    if (opts.mini) {
+      g.append(svg("circle", { class: "chip-dot", cx: x + 11, cy: y + h / 2, r: 4.5 }));
+    } else {
+      g.append(svg("circle", { class: "chip-avatar", cx: x + 12, cy: y + h / 2, r: 8 }));
+      g.append(svg("text", { class: "chip-initials", x: x + 12, y: y + h / 2 + 3, "text-anchor": "middle" }, initials(name)));
+    }
     const left = label ? `${label} ${name}` : name;
-    g.append(textEl({ class: "chip-name", x: x + 21, y: y + 15 }, left, opts.mini ? 14 : 17, left));
-    if (!opts.mini && agent) {
+    const room = note ? 12 : 17;
+    g.append(textEl({ class: "chip-name", x: x + 25, y: y + 15 }, left, opts.mini ? 14 : room, left));
+    if (!opts.mini && note) {
+      g.append(textEl({ class: "chip-note", x: x + w - 7, y: y + 15, "text-anchor": "end" }, note, 11, note));
+    } else if (!opts.mini && agent) {
       g.append(textEl({ class: "chip-model", x: x + w - 7, y: y + 15, "text-anchor": "end" },
         agent.model, 9, agent.model));
     }
+    if (opts.chipBoxes) opts.chipBoxes[key] = { x, y, w, h };
     if (agent) {
       const who = agent.persona ? DF.personaName(agent.persona) + " · " : "";
       g.append(svg("title", {}, `${name}: ${who}${agent.model}${agent.role ? "\n" + agent.role : ""}`));
@@ -90,7 +109,8 @@
       const numbered = step.type === "sequential";
       agents.forEach((n, i) => {
         const tie = step.type === "vote" && a.tie_break === n && i === agents.length - 1;
-        g.append(chip(cx, cy, cw, n, flow, colors, opts, path, numbered ? `${i + 1}.` : tie ? "tie:" : ""));
+        const prefix = numbered ? `${i + 1}.` : tie ? "tie:" : step.type === "peer_review" ? "⇄" : "";
+        g.append(chip(cx, cy, cw, n, flow, colors, opts, path, prefix));
         cy += DF.G.chipH;
       });
       if (!agents.length) {
@@ -103,6 +123,10 @@
         const label = tally ? tally : opt;
         g.append(textEl({ class: "node-options", x: cx + 4, y: cy + 15 }, label, opts.mini ? 22 : 30, label));
       }
+    }
+    if (!opts.mini) {
+      const sees = DF.seesText(step, /^steps\[0\]$/.test(path));
+      if (sees) g.append(textEl({ class: "node-foot", x: x + 16, y: y + h - 8 }, sees, 36, sees));
     }
     if (opts.notes && opts.notes[path]) {
       g.append(textEl({ class: "node-note", x, y: y + h + 16 }, opts.notes[path], 34, opts.notes[path]));
@@ -119,6 +143,7 @@
       case "debate_judge": return `for vs against · ${a.rounds || 1} round${(a.rounds || 1) > 1 ? "s" : ""}`;
       case "synthesize": return "combines into one decision";
       case "single": return "one agent";
+      case "peer_review": return `${(a.agents || []).length} rank the answers blind`;
       default: return "";
     }
   }
@@ -151,7 +176,9 @@
     }
     root.append(svg("defs", {},
       svg("marker", { id: "arrow", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" },
-        svg("path", { class: "arrow-head", d: "M 0 0 L 10 5 L 0 10 z" }))));
+        svg("path", { class: "arrow-head", d: "M 0 0 L 10 5 L 0 10 z" })),
+      svg("marker", { id: "talk", viewBox: "0 0 10 10", refX: 8, refY: 5, markerWidth: 6, markerHeight: 6, orient: "auto-start-reverse" },
+        svg("path", { class: "talk-head", d: "M 0 0 L 10 5 L 0 10 z" }))));
 
     for (const f of layout.frames) {
       const state = (opts.states && opts.states[f.path]) || "";
@@ -181,7 +208,32 @@
 
     root.append(ioNode(layout.question, "question", opts.question || "", opts));
     root.append(ioNode(layout.decision, "decision", opts.decision || "", opts));
+    opts.chipBoxes = {};
     for (const node of layout.nodes) root.append(nodeGroup(node, flow, colors, opts));
+
+    // "Talk" links: who is reading whom right now (replay), drawn from the answer an agent is
+    // reading to the agent reading it.
+    for (const link of opts.links || []) {
+      const a = opts.chipBoxes[link.from];
+      const b = opts.chipBoxes[link.to];
+      if (!a || !b || link.from === link.to) continue;
+      const x1 = a.x + a.w;
+      const y1 = a.y + a.h / 2;
+      const x2 = b.x;
+      const y2 = b.y + b.h / 2;
+      let d;
+      if (x2 > x1 + 8) {
+        const dx = Math.max(24, (x2 - x1) / 2);
+        d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2 - 3} ${y2}`;
+      } else {
+        // Same column or backwards (a loop): arc over the top.
+        const top = Math.min(a.y, b.y) - 36;
+        d = `M ${a.x + a.w / 2} ${a.y} C ${a.x + a.w / 2} ${top}, ${b.x + b.w / 2} ${top}, ${b.x + b.w / 2} ${b.y - 2}`;
+      }
+      const g = svg("g", { class: "talk-link", style: DF.hueStyle(colors[link.agent]) });
+      g.append(svg("path", { class: "talk-path", d, "marker-end": "url(#talk)" }));
+      root.append(g);
+    }
 
     if (opts.editable) {
       // "+" handles: insert a step before the edge's target (or at the end of a list).
@@ -277,6 +329,78 @@
     else requestAnimationFrame(fit);
     return { frame, fit, view };
   }
+
+  const same = (a, b) => Boolean(a && b && a.trim().toLowerCase() === b.trim().toLowerCase());
+  const short = (s, n) => trunc(String(s || "").replace(/\s+/g, " ").trim(), n);
+
+  // Summarise how a step's agents landed: "Proceed" or "2× Proceed · 1× Wait".
+  DF.stepLanding = function stepLanding(answers) {
+    const counts = new Map();
+    for (const c of answers) {
+      const rec = (c.vote || c.recommendation || "").trim();
+      if (!rec) continue;
+      const key = rec.toLowerCase();
+      const cur = counts.get(key) || { rec, n: 0 };
+      cur.n += 1;
+      counts.set(key, cur);
+    }
+    const list = [...counts.values()].sort((a, b) => b.n - a.n);
+    if (!list.length) return "";
+    if (list.length === 1 && answers.length === 1) return short(list[0].rec, 34);
+    return list.slice(0, 2).map((x) => `${x.n}× ${short(x.rec, 14)}`).join(" · ") + (list.length > 2 ? " · …" : "");
+  };
+
+  // How the last run went, as canvas options: notes under each step, a figure on each agent,
+  // agree/dissent tones against the final decision, and the decision itself.
+  DF.runOverlay = function runOverlay(flow, record) {
+    const out = { chipNotes: {}, chipTones: {}, notes: {}, doneChips: new Set(), states: {}, loopRounds: {}, decision: "", ioState: {} };
+    if (!record) return out;
+    const final = record.recommendation || "";
+    const latest = new Map();
+    const byStep = new Map();
+    for (const c of record.contributions || []) {
+      const key = `${c.step}|${c.agent}`;
+      if (c.status !== "ok") { out.states[c.step] = "error"; continue; }
+      latest.set(key, c);
+    }
+    for (const [key, c] of latest) {
+      out.doneChips.add(key);
+      if (!byStep.has(c.step)) byStep.set(c.step, []);
+      byStep.get(c.step).push(c);
+      if (out.states[c.step] !== "error") out.states[c.step] = "done";
+      if (c.kind === "review") continue;
+      const mine = c.vote || c.recommendation;
+      if (c.vote) out.chipNotes[key] = short(c.vote, 11);
+      else if (c.confidence !== null && c.confidence !== undefined) out.chipNotes[key] = DF.pct(c.confidence);
+      else if (c.score !== null && c.score !== undefined) out.chipNotes[key] = "score " + DF.pct(c.score);
+      if (final && mine) out.chipTones[key] = same(final, mine) ? "agree" : "dissent";
+    }
+    const pr = record.peer_ranking;
+    if (pr) {
+      const places = {};
+      (pr.ranking || []).forEach((e, i) => { places[e.agent] = { i: i + 1, avg: e.average_rank }; });
+      for (const agent of pr.reviewers || []) {
+        const p = places[agent];
+        if (p && p.avg !== null && p.avg !== undefined) out.chipNotes[`${pr.step}|${agent}`] = `#${p.i} · ${Number(p.avg).toFixed(1)}`;
+      }
+      const best = (pr.ranking || []).find((e) => e.average_rank !== null && e.average_rank !== undefined);
+      if (best) out.notes[pr.step] = "Ranked best: " + best.agent;
+    }
+    for (const [path, list] of byStep) {
+      if (out.notes[path]) continue;
+      const answers = list.filter((c) => c.kind !== "review");
+      const landing = DF.stepLanding(answers);
+      if (landing) out.notes[path] = landing;
+    }
+    if (record.iterations) {
+      DF.walk(flow.steps, "steps", (step, path) => {
+        if (step.type === "iterate_until") out.loopRounds[path] = `ran ${record.iterations} round${record.iterations > 1 ? "s" : ""}`;
+      });
+    }
+    out.decision = short(final, 22);
+    out.ioState = { question: "done", decision: final ? "done" : "" };
+    return out;
+  };
 
   DF.renderCanvas = render;
   DF.canvasViewport = viewport;

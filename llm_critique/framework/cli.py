@@ -156,6 +156,11 @@ def _print_record(record) -> None:
             print(f"  - {position.agent}: {position.recommendation}{conf}")
     if record.dissent:
         print("Dissent: " + ", ".join(p.agent for p in record.dissent))
+    if record.peer_ranking and record.peer_ranking.ranking:
+        print("Peer ranking (blind, best first):")
+        for i, entry in enumerate(record.peer_ranking.ranking, 1):
+            avg = "unranked" if entry.average_rank is None else f"average rank {entry.average_rank:.2f}"
+            print(f"  {i}. {entry.agent}: {avg}")
     if record.rationale:
         print("\nRationale:\n" + record.rationale)
 

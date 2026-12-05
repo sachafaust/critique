@@ -60,7 +60,7 @@ JSON), `--events run.jsonl` (save the event log).
 ## The app
 
 `critique-flow ui` starts a small local web server (Python standard library only) on
-http://127.0.0.1:8765 and opens it in your browser. It has four areas.
+http://127.0.0.1:8765 and opens it in your browser. It has five areas.
 
 - **Ask:** type the decision you face. The app suggests the flows that fit it best (each shown
   as a small diagram with its agents, calls and cost), and with a live model it can draft a
@@ -68,16 +68,30 @@ http://127.0.0.1:8765 and opens it in your browser. It has four areas.
   the fake model, **Run live**, or open it on the canvas.
 - **Library:** every flow, built-in and your own, with its "use when" line. Open one to edit it.
 - **Canvas editor:** the flow is laid out automatically as a diagram (loops are drawn as
-  frames). Click a step or agent to edit it in the inspector, add steps from the palette, and
-  see validation problems and the call and cost estimate as you go. The YAML tab shows exactly
-  what will be saved.
-- **Replay:** every run opens as a visual replay. The diagram lights up step by step, and next
+  frames). Each agent shows as an avatar chip, and each step says what its agents read
+  (the question, everyone so far, or the anonymous answers they review). Click a step or agent
+  to edit it in the inspector, add steps from the palette, and see validation problems and the
+  call and cost estimate as you go. The YAML tab shows exactly what will be saved.
+  **▶ Run and watch** is the first button in the toolbar. Under the canvas, **Runs of this
+  flow** lists its runs, each opening its replay, and the canvas can paint the last run on the
+  diagram: each agent's answer and confidence, who agreed with the final decision, vote counts
+  and peer ranks. Selecting a step shows what it did last time, with a link that replays just
+  that step.
+- **Replay:** every run opens as a visual replay. The diagram lights up step by step, with
+  animated links from the agents being read to the agent reading them, and next
   to it is the whole conversation as chat bubbles: who spoke (persona and model), what each
   agent saw (click a context chip to jump to the message it came from), what it said, and the
   outcome of each step (vote tallies, loop rounds, the judge's ruling, the final decision).
-  "What it was asked" on a bubble shows the full prompt. Play it turn by turn or in real time
+  "What it was asked" on a bubble shows the full prompt. An agent's name inside a message
+  links to what that agent said, and a reviewer's "Response B" shows whose answer B was.
+  Blind peer reviews sit in the middle of the conversation with the ranking each reviewer gave,
+  followed by a card with the combined ranking and every ballot. Switch from **Conversation**
+  to **Stages** to see each step as one card, with every agent's answer a tab away or all of
+  them side by side, then the decision. Play it turn by turn or in real time
   at 1 to 8x, scrub the timeline (one lane per agent), or follow a run while it is still going.
   You can rate the decision and mark it right or wrong afterwards.
+- **Runs:** every run on this machine, newest first, with search, a filter by flow and a
+  switch to hide rehearsals. Each one opens its replay.
 - **Notebook:** your decisions over time. Each question groups its runs, with a chart of
   confidence per run, a table of runs, and a side-by-side compare. **Insights** sums up cost,
   calls, time and feedback by flow, model and agent (rehearsals are left out unless you ask).
@@ -258,13 +272,22 @@ in a vote), which the engine parses. Confidence can be written as 0.8, 80 or 80%
 | `parallel` | Agents answer at the same time from the same context. | `agents`, `instruction`. Short form: `parallel: [a, b]` |
 | `synthesize` | One agent weighs every contribution and decides. | `agent`, `instruction`. Short form: `synthesize: judge` |
 | `debate_judge` | The `for` side and the `against` side argue for N rounds, then a judge decides. | `for`, `against`, `judge`, `rounds` (1 to 5) |
+| `peer_review` | Each agent reviews the latest answers without knowing who wrote which ("Response A, B, C") and ranks them; ranks are averaged. A flow ending on it goes with the answer ranked best. | `agents` (reviewers), `of` (whose answers, default the reviewers), `instruction`. Short form: `peer_review: [a, b, c]` |
 | `vote` | Agents vote on fixed options; optional tie-break agent. | `agents`, `options` (2 or more), `method` (majority or confidence_weighted), `tie_break` |
 | `iterate_until` | Repeat nested steps until agents reach a threshold, or `max` times. | `do` (steps), `until` (`agents`, `field` confidence or score, `aggregate` mean or min, `gte`), `max` (1 to 10) |
+
+The **Council with blind peer review** flow (`council`) shows the pattern popularised by
+Andrej Karpathy's llm-council: three models from different vendors answer on their own, each
+ranks all three answers blind, and a chair writes the final answer from the answers, the reviews
+and the ranking. Later steps see each agent's answer and its review side by side, with the
+label mapping, so the chair knows which answer was ranked best.
 
 ### The decision record
 
 The record comes from the vote when the flow ends with one (winner, vote share as confidence,
-dissenting agents), and otherwise from the last successful contribution. It also holds every
+dissenting agents), from the peer ranking when it ends with a `peer_review`, and otherwise
+from the last successful contribution. A flow with a peer review also keeps the ranking: each
+agent's average place, first places and every reviewer's order. It also holds every
 agent's position, the rationale, iterations, stop reason, calls, errors, tokens, cost (marked
 incomplete when a model's price is unknown), duration and every contribution.
 

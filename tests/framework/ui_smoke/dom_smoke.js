@@ -141,6 +141,55 @@ function check(cond, msg) { if (!cond) errors.push("check failed: " + msg); else
     if (f === debate) check(v.querySelector(".bubble-row.side-right"), "debate puts the other side on the right");
   }
 
+  // a council with blind peer review: rankings, name links, stages, canvas notes
+  const council = flows.find((f) => f.id === "council");
+  check(council, "council flow ships");
+  const cr = await api("/api/run", { flow: council.raw, question: q, fake: true });
+  for (let i = 0; i < 80; i++) { await sleep(500); const s = await api(`/api/runs/${cr.run_id}`); if (s.status !== "running") break; }
+  v = await go(w, `#/replay/${cr.run_id}`, 1000);
+  check(v.querySelector(".ranking-card .tally-row.winner"), "council replay shows the peer ranking card");
+  check(v.querySelectorAll(".bubble-row.is-review").length === 3, "three blind reviews show as review bubbles");
+  check(v.querySelector(".bubble-row.is-review .rank-chip"), "a review shows how it ranked the answers");
+  check(/Read blind/.test(v.querySelector(".bubble-row.is-review .bubble-saw").textContent), "a review says it read blind");
+  const mention = v.querySelector(".bubble-row .mention");
+  check(mention, "names in a message link to the agent");
+  if (mention) { mention.click(); await sleep(100); check(v.querySelector(".bubble-row.flash, .bubble-row.selected"), "a name link jumps to that agent's message"); }
+  check(v.querySelector(".flow-svg .chip-note"), "replay canvas notes each member's peer rank");
+  const cbtn = (label) => [...v.querySelectorAll(".replay-controls button")].find((b) => b.getAttribute("aria-label") === label);
+  cbtn("Back to the start").click();
+  let sawTalk = false;
+  for (let i = 0; i < 30 && !sawTalk; i++) { cbtn("Next message").click(); await sleep(40); sawTalk = Boolean(v.querySelector(".flow-svg .talk-link")); }
+  check(sawTalk, "canvas draws who is reading whom while reviews run");
+  cbtn("Jump to the end").click();
+  await sleep(100);
+  [...v.querySelectorAll(".seg-btn")].find((b) => b.textContent === "Stages").click();
+  await sleep(200);
+  check(v.querySelector(".conversation.is-hidden") && !v.querySelector(".stages.is-hidden"), "Stages replaces the conversation");
+  check(v.querySelectorAll(".stage-card").length === 4, "a stage per step plus the decision: " + v.querySelectorAll(".stage-card").length);
+  check(v.querySelectorAll(".stage-card")[0].querySelectorAll(".stage-tab").length === 3, "stage one has a tab per member");
+  v.querySelectorAll(".stage-card")[0].querySelectorAll(".stage-tab")[1].click();
+  await sleep(100);
+  check(v.querySelectorAll(".stage-card")[0].querySelectorAll(".stage-tab")[1].classList.contains("on"), "a tab shows another member's answer");
+  check(v.querySelector(".stage-card .ranking-card"), "the review stage carries the ranking");
+  [...v.querySelectorAll(".seg-btn")].find((b) => b.textContent === "Side by side").click();
+  await sleep(100);
+  check(v.querySelectorAll(".stage-card")[0].querySelectorAll(".stage-col").length === 3, "side by side shows every member at once");
+  [...v.querySelectorAll(".seg-btn")].find((b) => b.textContent === "Conversation").click();
+  await sleep(100);
+  check(!v.querySelector(".conversation.is-hidden"), "back to the conversation");
+
+  // the editor shows the flow's runs and paints the last one on the canvas
+  v = await go(w, "#/flow/council", 1200);
+  check(v.querySelector(".editor-actions .run-btn"), "editor puts Run first");
+  check(v.querySelector(".runs-strip .run-card[href^='#/replay/']"), "editor lists runs with a replay link");
+  check(v.querySelector(".editor .flow-svg .chip-note"), "editor canvas shows the last run's figures");
+  check(v.querySelector(".editor .flow-svg .node-foot"), "editor canvas says what each step reads");
+
+  // the Runs page lists every run
+  v = await go(w, "#/runs", 800);
+  check(v.querySelectorAll(".run-row").length >= 4, "runs page lists runs: " + v.querySelectorAll(".run-row").length);
+  check(v.querySelector(".run-row").getAttribute("href").startsWith("#/replay/"), "a run opens its replay");
+
   // follow a run live from its first event
   const live = await api("/api/run", { flow: loopFlow.raw, question: q, fake: true });
   v = await go(w, `#/replay/${live.run_id}`, 350);

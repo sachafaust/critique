@@ -114,6 +114,8 @@
         return [...(a.for || []), ...(a.against || []), ...(a.judge ? [a.judge] : [])];
       case "vote":
         return [...(a.agents || []), ...(a.tie_break ? [a.tie_break] : [])];
+      case "peer_review":
+        return (a.agents || []).slice();
       case "iterate_until":
         return [];
       default: {
@@ -135,6 +137,7 @@
     synthesize: "Synthesize",
     debate_judge: "Debate",
     vote: "Vote",
+    peer_review: "Peer review",
     iterate_until: "Repeat",
   };
   const stepTitle = (type) => TITLES[type] || DF.titleCase(type);
@@ -161,8 +164,26 @@
       case "vote":
         return `${list(a.agents)} vote on ${(a.options || []).join(" · ") || "options"} (${(a.method || "majority").replace("_", " ")})` +
           (a.tie_break ? `; ${a.tie_break} breaks ties.` : ".");
+      case "peer_review": {
+        const whose = (a.of || []).length ? `the answers of ${list(a.of)}` : "each other's answers";
+        return `${list(a.agents)} review ${whose} without knowing who wrote which, and rank them.`;
+      }
       case "iterate_until": return `Repeat the steps inside ${untilText(a)}.`;
       default: return prims()[step.type] ? prims()[step.type].description : step.type;
+    }
+  }
+
+  // What the agents in a step can read when they answer: the "context lens" on the canvas.
+  function seesText(step, isFirst) {
+    switch (step.type) {
+      case "parallel": return isFirst ? "each sees only the question" : "see what came before, not each other";
+      case "sequential": return "each reads the ones before it";
+      case "single": return isFirst ? "sees only the question" : "reads everything so far";
+      case "synthesize": return "reads every answer and review";
+      case "vote": return "read everything, then vote";
+      case "debate_judge": return "sides answer each other; judge reads all";
+      case "peer_review": return "read the answers with names hidden";
+      default: return "";
     }
   }
 
@@ -204,6 +225,7 @@
     framePad: 18,
     ioW: 150,
     ioH: 64,
+    footH: 18,
   };
 
   function stepSize(step) {
@@ -213,7 +235,7 @@
     if (step.type === "vote") rows += 1; // options row
     rows = Math.max(1, rows);
     const w = step.type === "debate_judge" ? G.nodeW + 70 : G.nodeW;
-    return { w, h: G.headH + rows * G.chipH + G.pad };
+    return { w, h: G.headH + rows * G.chipH + G.pad + G.footH };
   }
 
   // Lay out a list of steps starting at x; returns {items, width, height}.
@@ -305,6 +327,6 @@
 
   Object.assign(DF, {
     G, blankArgs, fromRawSteps, toRawSteps, fromRaw, toRaw, stepAgents, stepTitle,
-    describeStep, untilText, walk, findStep, locate, layoutFlow,
+    describeStep, untilText, seesText, walk, findStep, locate, layoutFlow,
   });
 })();

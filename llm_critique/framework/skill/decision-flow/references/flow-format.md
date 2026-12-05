@@ -41,13 +41,17 @@ Every agent named in a step must be defined under `agents`. Steps run top to bot
 | `synthesize` | One agent weighs every contribution and decides. | `agent`, `instruction`. Short form: `synthesize: judge` |
 | `debate_judge` | The `for` and `against` sides argue for N rounds, then a judge decides. | `for`, `against`, `judge`, `rounds` (1 to 5) |
 | `vote` | Agents vote on fixed options, with an optional tie-break agent. | `agents`, `options` (2 or more), `method` (majority or confidence_weighted), `tie_break` |
+| `peer_review` | Each agent reviews the latest answers of the others, shown as Response A, B, C so it can't tell who wrote which, and ranks them; the ranks are averaged. Later steps see each review with who was who. | `agents` (reviewers), `of` (whose answers; default the reviewers), `instruction`. Short form: `peer_review: [a, b, c]` |
 | `iterate_until` | Repeat nested steps until agents reach a threshold, or `max` times. | `do` (steps), `until` (`agents`, `field` confidence or score, `aggregate` mean or min, `gte`), `max` (1 to 10) |
 
 ## Good flows
 
 - Three to six agents with sharp, different roles. Overlapping roles add cost, not insight.
 - Mix model vendors when independent views matter; a single vendor tends to agree with itself.
-- End with a step that decides: `vote`, `synthesize`, or the judge of `debate_judge`.
+- End with a step that decides: `vote`, `synthesize`, or the judge of `debate_judge`. A flow that
+  ends on `peer_review` goes with the answer ranked best.
+- For independent views checked by each other, use `parallel`, then `peer_review` on the same
+  agents, then `synthesize` (the built-in `council` flow).
 - Keep `stop.max_cost_usd` modest; `critique-flow estimate <file> --json` shows the call count
   and a rough cost before anything runs.
 - Use `iterate_until` for drafting and red-teaming: a proposer revises until critics score it

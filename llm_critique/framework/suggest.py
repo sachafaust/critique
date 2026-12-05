@@ -39,6 +39,9 @@ PATTERNS: List[Tuple[str, List[str], str]] = [
      "it benefits from several expert perspectives"),
     ("iterate", ["draft", "write", "plan", "proposal", "improve", "refine", "memo", "brief",
                  "pitch", "doc"], "it's something to draft and improve"),
+    ("council", ["explain", "how", "what", "why", "best", "compare", "recommend", "advice",
+                 "opinion", "opinions", "council", "models", "true", "accurate"],
+     "it's an open question where several models checking each other helps"),
     ("intelligence", ["incident", "intel", "intelligence", "adversary", "target", "campaign",
                       "investigation", "f3ead", "signal"], "it's an intelligence or incident cycle"),
 ]
@@ -51,6 +54,7 @@ FLOW_PATTERNS = {
     "creator-critic": ["iterate"],
     "f3ead-cycle": ["intelligence", "adversarial"],
     "executive-risk-briefing": ["adversarial", "panel"],
+    "council": ["council", "panel"],
 }
 
 

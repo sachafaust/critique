@@ -48,6 +48,7 @@ UI_SCRIPTS = (
     "view-editor.js",
     "view-replay.js",
     "view-notebook.js",
+    "view-runs.js",
     "app.js",
 )
 UI_FILES = {

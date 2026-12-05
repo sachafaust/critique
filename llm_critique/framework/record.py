@@ -23,6 +23,9 @@ class Contribution(BaseModel):
     step: str
     primitive: str
     iteration: Optional[int] = None
+    # "answer", or "review" for a peer review of other agents' answers. Later steps see an
+    # agent's latest answer and its latest review side by side.
+    kind: str = "answer"
     status: str = "ok"  # ok | error | skipped
     text: str = ""
     recommendation: Optional[str] = None
@@ -42,6 +45,10 @@ class Contribution(BaseModel):
     instruction: str = ""
     context_from: List[str] = Field(default_factory=list)  # agents whose answers were in context
     options: List[str] = Field(default_factory=list)
+    # Peer review: the anonymous label each reviewed agent had ({agent: "Response A"}) and the
+    # reviewer's ranking of them, best first, as agent names.
+    labels: Dict[str, str] = Field(default_factory=dict)
+    ranking: List[str] = Field(default_factory=list)
     system_prompt: str = ""
     prompt: str = ""
 
@@ -73,6 +80,29 @@ class VoteResult(BaseModel):
     votes: Dict[str, Optional[str]] = Field(default_factory=dict)
 
 
+class RankEntry(BaseModel):
+    agent: str
+    average_rank: Optional[float] = None  # 1 is best; None when no reviewer ranked it
+    rankings: int = 0  # how many reviewers ranked it
+    first_places: int = 0
+
+
+class PeerRanking(BaseModel):
+    """Aggregate of a peer_review step: every reviewer ranked the others' answers blind."""
+
+    step: str
+    reviewers: List[str]
+    candidates: List[str]
+    labels: Dict[str, str] = Field(default_factory=dict)  # agent -> "Response A"
+    by_reviewer: Dict[str, List[str]] = Field(default_factory=dict)  # best first
+    ranking: List[RankEntry] = Field(default_factory=list)  # best first
+
+    @property
+    def leader(self) -> Optional[str]:
+        ranked = [entry for entry in self.ranking if entry.average_rank is not None]
+        return ranked[0].agent if ranked else None
+
+
 class DecisionRecord(BaseModel):
     """The output of every flow, so flows can be compared on the same terms."""
 
@@ -86,6 +116,7 @@ class DecisionRecord(BaseModel):
     positions: List[Position] = Field(default_factory=list)
     dissent: List[Position] = Field(default_factory=list)
     vote: Optional[VoteResult] = None
+    peer_ranking: Optional[PeerRanking] = None
     stop_reason: str = "completed"
     # "engine": each agent was a real model call. "host": the agent running the skill played
     # every agent itself, so all positions come from one model.
@@ -139,3 +170,28 @@ def parse_structured(text: str) -> Dict[str, Any]:
         "score": _number(_find("SCORE", text)),
         "vote": _find("VOTE", text),
     }
+
+
+_RESPONSE = re.compile(r"\bResponse\s+([A-Z])\b")
+
+
+def parse_ranking(text: str, labels: Dict[str, str]) -> List[str]:
+    """A reviewer's ranking, best first, as agent names.
+
+    Reads from the last "RANKING:" label to the end of the answer, in either form:
+    "RANKING: Response B > Response A" or a numbered list under "FINAL RANKING:".
+    Labels it doesn't know, and repeats, are ignored.
+    """
+    by_letter = {label.split()[-1]: agent for agent, label in labels.items()}
+    starts = [m.end() for m in re.finditer(r"RANKING[*_]*\s*:", text, re.IGNORECASE)]
+    if not starts:
+        return []
+    tail = text[starts[-1]:]
+    tail = re.split(r"^[\s>*_#-]*(?:RECOMMENDATION|CONFIDENCE|SCORE|VOTE)[\s*_]*:", tail,
+                    flags=re.IGNORECASE | re.MULTILINE)[0]
+    ranking: List[str] = []
+    for letter in _RESPONSE.findall(tail):
+        agent = by_letter.get(letter)
+        if agent and agent not in ranking:
+            ranking.append(agent)
+    return ranking

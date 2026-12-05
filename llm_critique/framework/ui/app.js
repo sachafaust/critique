@@ -10,12 +10,13 @@
     [/^#\/library$/, "library", () => ({})],
     [/^#\/flow\/(new|draft)$/, "editor", (m) => ({ ref: m[1] })],
     [/^#\/flow\/([A-Za-z0-9_-]+)$/, "editor", (m) => ({ ref: decodeURIComponent(m[1]) })],
-    [/^#\/replay\/(run_[0-9a-f]{12})$/, "replay", (m) => ({ id: m[1] })],
+    [/^#\/replay\/(run_[0-9a-f]{12})(?:\/(.+))?$/, "replay", (m) => ({ id: m[1], step: m[2] ? decodeURIComponent(m[2]) : null })],
+    [/^#\/runs$/, "runs", () => ({})],
     [/^#\/notebook$/, "notebook", () => ({})],
     [/^#\/notebook\/(.+)$/, "notebook", (m) => ({ key: decodeURIComponent(m[1]) })],
     [/^#\/insights$/, "insights", () => ({})],
   ];
-  const NAV_OF = { ask: "ask", library: "library", editor: "library", replay: "notebook", notebook: "notebook", insights: "insights" };
+  const NAV_OF = { ask: "ask", library: "library", editor: "library", replay: "runs", runs: "runs", notebook: "notebook", insights: "insights" };
 
   let generation = 0;
 
