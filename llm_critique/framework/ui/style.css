@@ -446,12 +446,36 @@ code { font-family: var(--mono); font-size: 0.92em; background: var(--surface-2)
 .ask-hero { text-align: center; padding: 6vh 0 10px; }
 .ask-hero h1 { font-size: 28px; margin-bottom: 8px; }
 .ask-hero > p { max-width: 560px; margin: 0 auto 18px; }
-.examples { display: flex; flex-direction: column; gap: 6px; align-items: center; }
-.example { border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 6px 14px; cursor: pointer; color: var(--text-2); font-size: 13px; }
+.ask-hero .composer.composer-hero { position: static; background: none; padding: 0; max-width: 680px; margin: 0 auto 14px; text-align: left; }
+.composer-hero .composer-row { padding: 10px 10px 10px 14px; border-radius: 16px; }
+.composer-hero .ask-input { min-height: 64px; font-size: 15px; }
+.composer-hero .composer-note { text-align: left; }
+.examples { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; align-items: center; max-width: 680px; margin: 0 auto; }
+.examples-label { font-size: 12px; color: var(--muted); margin-right: 2px; }
+.example { border: 1px solid var(--border); background: var(--surface); border-radius: 999px; padding: 4px 12px; cursor: pointer; color: var(--text-2); font-size: 12.5px;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .example:hover { border-color: var(--accent); color: var(--accent); }
-.recent { margin-top: 28px; text-align: left; display: flex; flex-direction: column; gap: 4px; max-width: 560px; margin-left: auto; margin-right: auto; }
-.recent-item { display: flex; justify-content: space-between; gap: 12px; padding: 7px 10px; border-radius: 8px; color: var(--text); }
-.recent-item:hover { background: var(--surface); text-decoration: none; }
+.recent { margin: 36px auto 0; text-align: left; display: flex; flex-direction: column; gap: 10px; max-width: 680px; }
+.recent-head { display: flex; align-items: baseline; gap: 14px; padding: 0 2px; }
+.recent-head h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0; font-weight: 700; }
+.recent-list { display: flex; flex-direction: column; gap: 10px; }
+.recent-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px 12px; box-shadow: var(--shadow);
+  display: flex; flex-direction: column; gap: 8px; }
+.recent-card.is-rehearsal { background: var(--bg); }
+.recent-q { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+  font-size: 15px; font-weight: 650; line-height: 1.4; color: var(--text); }
+.recent-q:hover { color: var(--accent); text-decoration: none; }
+.recent-a { border-left: 3px solid var(--accent); padding: 2px 0 2px 12px; }
+.recent-a-label { display: block; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 700; margin-bottom: 2px; }
+.recent-a-text { margin: 0; font-size: 14px; line-height: 1.5; color: var(--text);
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+.recent-card.is-open .recent-q, .recent-card.is-open .recent-a-text { -webkit-line-clamp: unset; line-clamp: none; display: block; overflow: visible; }
+.recent-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+.recent-meta .badge { margin-left: 0; }
+.recent-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.recent-actions a.btn:hover { text-decoration: none; }
+.recent-toggle { margin-left: auto; }
+.recent-more { align-self: center; }
 .msg-assistant { display: flex; gap: 10px; align-items: flex-start; }
 .assistant-mark { color: var(--accent); font-size: 16px; padding-top: 2px; }
 .assistant-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }

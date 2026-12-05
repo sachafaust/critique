@@ -184,12 +184,20 @@
 
     function draw() {
       DF.clear(threadEl);
-      if (!hasQuestion()) {
+      // Before a question, the box to type it sits right under the heading, where you look
+      // first; once there is a conversation it moves to the bottom like any chat.
+      const start = !hasQuestion();
+      composer.classList.toggle("composer-hero", start);
+      if (start) {
         threadEl.append(el("div", { class: "ask-hero" },
           el("h1", { text: "What are you deciding?" }),
           el("p", { class: "muted", text: "Describe the decision. You'll get flows of agents that fit it, see what each costs, and can rehearse any of them for free before running it live." }),
-          el("div", { class: "examples" }, EXAMPLES.map((q) => el("button", { type: "button", class: "example", onClick: () => send(q) }, q)))));
+          composer,
+          el("div", { class: "examples" }, el("span", { class: "examples-label", text: "Or try" }),
+            EXAMPLES.map((q) => el("button", { type: "button", class: "example", title: q, onClick: () => send(q) }, q)))));
         recent();
+      } else if (composer.parentNode !== page) {
+        page.append(composer);
       }
       for (const m of state.thread) {
         if (m.kind === "question") {
@@ -232,15 +240,50 @@
     async function recent() {
       let past;
       try { past = await DF.api("/api/decisions"); } catch (e) { return; }
-      const items = (past.decisions || []).slice(0, 5);
+      const all = past.decisions || [];
+      const items = all.slice(0, 6);
       if (!items.length || hasQuestion()) return;
       const hero = threadEl.querySelector(".ask-hero");
       if (!hero) return;
-      hero.append(el("div", { class: "recent" },
-        el("div", { class: "eyebrow", text: "Recent decisions" }),
-        items.map((d) => el("a", { class: "recent-item", href: `#/replay/${d.latest.run_id}` },
-          el("span", { class: "nb-q", text: d.question }),
-          el("span", { class: "muted small", text: `${d.latest.recommendation || "–"} · ${DF.when(d.last_at)}` })))));
+      hero.append(el("section", { class: "recent", "aria-label": "Recent decisions" },
+        el("div", { class: "recent-head" },
+          el("h2", { text: "Recent decisions" }),
+          el("span", { class: "spacer" }),
+          el("a", { href: "#/runs", class: "small", text: "All runs" }),
+          el("a", { href: "#/notebook", class: "small", text: "Notebook" })),
+        el("div", { class: "recent-list" }, items.map(decisionCard)),
+        all.length > items.length ? el("a", { class: "recent-more small", href: "#/notebook", text: `${all.length - items.length} more in the notebook` }) : null));
+    }
+
+    // One past decision: the question, the answer it came to, and a way into the replay.
+    function decisionCard(d) {
+      const r = d.latest || {};
+      const answer = r.recommendation || (r.stop_reason && r.stop_reason !== "completed" ? `No answer (${r.stop_reason})` : "No answer recorded");
+      const long = (d.question || "").length > 150 || answer.length > 260;
+      const toggle = long ? el("button", { type: "button", class: "btn ghost small recent-toggle", "aria-expanded": "false" }, "Show all") : null;
+      const card = el("article", { class: "recent-card" + (r.rehearsal ? " is-rehearsal" : "") },
+        el("a", { class: "recent-q", href: `#/replay/${r.run_id}`, title: "Replay how the agents got there", text: d.question }),
+        el("div", { class: "recent-a" },
+          el("span", { class: "recent-a-label", text: "Answer" }),
+          el("p", { class: "recent-a-text", text: answer })),
+        el("div", { class: "recent-meta small muted" },
+          r.confidence !== null && r.confidence !== undefined ? el("span", { class: "conf", title: "Confidence" }, DF.bar(r.confidence), el("span", { text: DF.pct(r.confidence) })) : null,
+          el("span", { text: r.flow_name || r.flow_id || "flow" }),
+          d.count > 1 ? el("span", { text: `${d.count} runs` }) : null,
+          r.rehearsal ? DF.badge("rehearsal", "muted") : null,
+          el("span", { text: DF.when(d.last_at) })),
+        el("div", { class: "recent-actions" },
+          el("a", { class: "btn primary small", href: `#/replay/${r.run_id}` }, "Replay the conversation ▸"),
+          el("button", { type: "button", class: "btn small", title: "Find flows for this question again", onClick: () => send(d.question) }, "Ask again"),
+          toggle));
+      if (toggle) {
+        toggle.addEventListener("click", () => {
+          const open = card.classList.toggle("is-open");
+          toggle.setAttribute("aria-expanded", open ? "true" : "false");
+          toggle.textContent = open ? "Show less" : "Show all";
+        });
+      }
+      return card;
     }
 
     if (DF.scratch.askQuestion) {

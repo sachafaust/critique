@@ -62,10 +62,11 @@ JSON), `--events run.jsonl` (save the event log).
 `critique-flow ui` starts a small local web server (Python standard library only) on
 http://127.0.0.1:8765 and opens it in your browser. It has five areas.
 
-- **Ask:** type the decision you face. The app suggests the flows that fit it best (each shown
+- **Ask:** type the decision you face in the box under the heading. The app suggests the flows that fit it best (each shown
   as a small diagram with its agents, calls and cost), and with a live model it can draft a
   custom flow that you refine by chatting. From any suggestion you can **Rehearse free** with
-  the fake model, **Run live**, or open it on the canvas.
+  the fake model, **Run live**, or open it on the canvas. Below are your recent decisions as cards: the question, the answer
+  it came to, and buttons to replay the agents' conversation or ask it again.
 - **Library:** every flow, built-in and your own, with its "use when" line. Open one to edit it.
 - **Canvas editor:** the flow is laid out automatically as a diagram (loops are drawn as
   frames). Each agent shows as an avatar chip, and each step says what its agents read

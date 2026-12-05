@@ -53,6 +53,7 @@ function check(cond, msg) { if (!cond) errors.push("check failed: " + msg); else
   const w = await open();
   let v = await go(w, "#/ask");
   check(v.querySelector(".ask-hero h1"), "ask hero renders");
+  check(v.querySelector(".ask-hero .composer-hero textarea"), "the box to type a decision sits under the heading");
   check(v.querySelectorAll(".example").length === 3, "ask examples render");
   v.querySelector(".example").dispatchEvent(new w.MouseEvent("click", { bubbles: true }));
   await sleep(800);
@@ -199,6 +200,17 @@ function check(cond, msg) { if (!cond) errors.push("check failed: " + msg); else
   for (let i = 0; i < 80 && v.querySelector(".badge.live"); i++) await sleep(500);
   await sleep(600);
   check(v.querySelector(".final-card") && !v.querySelector(".bubble-row.is-thinking"), "live run ends on the decision");
+
+  // back on Ask, recent decisions are readable cards that open their replay
+  v = await go(w, "#/ask", 600);
+  const fresh = [...v.querySelectorAll("button")].find((b) => b.textContent === "Start a new question");
+  if (fresh) { fresh.click(); await sleep(600); }
+  check(v.querySelector(".ask-hero .composer-hero textarea") && !v.querySelector(".ask > .composer"), "a new question starts from the box under the heading");
+  const cards = v.querySelectorAll(".recent-card");
+  check(cards.length >= 1, "recent decisions show as cards: " + cards.length);
+  check(cards[0] && cards[0].querySelector(".recent-a-text").textContent.trim(), "each card shows the answer it came to");
+  check(cards[0] && /^#\/replay\/run_/.test(cards[0].querySelector(".recent-actions a.btn").getAttribute("href")), "each card opens the replay");
+  check(cards[0] && cards[0].querySelector(".recent-q").getAttribute("href") === cards[0].querySelector(".recent-actions a.btn").getAttribute("href"), "the question links to the replay too");
 
   v = await go(w, "#/notebook", 800);
   check(v.querySelectorAll(".nb-item").length === 1, "notebook groups runs of one question");
