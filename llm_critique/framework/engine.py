@@ -193,13 +193,19 @@ class RunContext:
                     agent_spec.max_tokens or model.max_output_tokens,
                 )
             parsed = parse_structured(completion.text)
-            cost = model.cost(completion.input_tokens, completion.output_tokens)
+            cost = (
+                completion.cost_usd
+                if completion.cost_usd is not None
+                else model.cost(completion.input_tokens, completion.output_tokens)
+            )
             contribution = contribution.model_copy(
                 update={
                     "text": completion.text,
                     "input_tokens": completion.input_tokens,
                     "output_tokens": completion.output_tokens,
                     "cost_usd": cost,
+                    "route": completion.route
+                    or ("key" if model.api_key_env else model.provider),
                     **parsed,
                 }
             )
@@ -230,6 +236,7 @@ class RunContext:
                 input_tokens=contribution.input_tokens,
                 output_tokens=contribution.output_tokens,
                 cost_usd=contribution.cost_usd,
+                route=contribution.route,
                 duration_ms=contribution.duration_ms,
                 text=contribution.text,
             )

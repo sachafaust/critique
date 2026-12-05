@@ -11,12 +11,15 @@ import pytest
 import yaml
 
 from llm_critique.framework import skillpkg
+
 from llm_critique.framework.cli import main
 from llm_critique.framework.host import AnswerError, parse_answers, plan_calls, record_from_answers
 from llm_critique.framework.models import ModelRegistry
 from llm_critique.framework.personas import PersonaLibrary
 from llm_critique.framework.primitives import REGISTRY
 from llm_critique.framework.spec import FlowStore, validate_flow
+
+from .helpers import isolate_accounts
 
 SKILL = skillpkg.SKILL_SOURCE
 QUESTION = "Should we migrate the billing service to Postgres this quarter or wait?"
@@ -30,6 +33,7 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path / "user"))
     for key in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GOOGLE_API_KEY", "XAI_API_KEY"):
         monkeypatch.delenv(key, raising=False)
+    isolate_accounts(monkeypatch)
 
 
 @pytest.fixture(scope="module")

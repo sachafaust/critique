@@ -7,19 +7,25 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import os
 import re
-from typing import Dict, Optional, Protocol
+import tempfile
+from typing import Dict, List, Optional, Protocol
 
 from pydantic import BaseModel
 
-from .models import ModelSpec
+from .models import ModelSpec, cli_path
 
 
 class Completion(BaseModel):
     text: str
     input_tokens: int
     output_tokens: int
+    # Cost reported by the provider itself, used instead of the registry price when set.
+    cost_usd: Optional[float] = None
+    # How the call went: key, claude_code, codex, fake or host.
+    route: Optional[str] = None
 
 
 class ProviderError(RuntimeError):
@@ -46,13 +52,20 @@ def _require_key(model: ModelSpec) -> str:
     key = os.getenv(model.api_key_env or "")
     if not key:
         raise ProviderError(
-            f"Model '{model.alias}' needs the environment variable {model.api_key_env}."
+            f"Model '{model.alias}' needs the environment variable {model.api_key_env}"
+            + (" (or the claude command, signed in)" if model.provider == "anthropic" else "")
+            + (" (or the codex command, signed in)" if model.provider == "openai" else "")
+            + "."
         )
     return key
 
 
 class AnthropicProvider:
     async def complete(self, model, system, prompt, temperature, max_tokens):
+        if model.route() == "claude_code":
+            return await ClaudeCodeProvider().complete(
+                model, system, prompt, temperature, max_tokens
+            )
         try:
             from anthropic import AsyncAnthropic
         except ImportError as exc:  # pragma: no cover - depends on environment
@@ -81,6 +94,8 @@ class OpenAIProvider:
     """OpenAI chat completions; also serves OpenAI-compatible APIs such as xAI via base_url."""
 
     async def complete(self, model, system, prompt, temperature, max_tokens):
+        if model.provider == "openai" and model.route() == "codex":
+            return await CodexProvider().complete(model, system, prompt, temperature, max_tokens)
         try:
             from openai import AsyncOpenAI
         except ImportError as exc:  # pragma: no cover - depends on environment
@@ -202,12 +217,137 @@ class FakeProvider:
         )
 
 
+# ── your own accounts, through the CLIs you're signed in to ─────────────────────
+
+CLI_TIMEOUT_S = float(os.getenv("CRITIQUE_CLI_TIMEOUT", "600"))
+ANSWER_ONLY = (
+    "Answer in text only. Don't run commands, read or edit files, or browse: everything you need "
+    "is in this message."
+)
+
+
+def _cli_env() -> Dict[str, str]:
+    """The environment for claude/codex, minus keys loaded from a keys file (keep the login)."""
+    from .keys import LOADED_FROM_FILES
+
+    return {k: v for k, v in os.environ.items() if k not in LOADED_FROM_FILES}
+
+
+async def _run_cli(args: List[str], stdin_text: str) -> str:
+    with tempfile.TemporaryDirectory(prefix="critique-call-") as workdir:
+        try:
+            process = await asyncio.create_subprocess_exec(
+                *args,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                cwd=workdir,  # an empty folder: no project files or instructions get pulled in
+                env=_cli_env(),
+            )
+        except OSError as exc:
+            raise ProviderError(f"Couldn't start {args[0]}: {exc}") from exc
+        try:
+            out, err = await asyncio.wait_for(
+                process.communicate(stdin_text.encode("utf-8")), timeout=CLI_TIMEOUT_S
+            )
+        except asyncio.TimeoutError as exc:
+            process.kill()
+            await process.wait()
+            raise ProviderError(f"{os.path.basename(args[0])} took longer than "
+                                f"{CLI_TIMEOUT_S:.0f}s") from exc
+    if process.returncode != 0:
+        detail = (err.decode("utf-8", "replace").strip() or out.decode("utf-8", "replace"))[-500:]
+        raise ProviderError(
+            f"{os.path.basename(args[0])} exited with {process.returncode}: {detail}"
+        )
+    return out.decode("utf-8", "replace")
+
+
+class ClaudeCodeProvider:
+    """Runs a call with `claude -p` on your Claude Code login: no tools, no session saved."""
+
+    async def complete(self, model, system, prompt, temperature, max_tokens):
+        binary = cli_path("claude")
+        if not binary:
+            raise ProviderError("The claude command isn't installed or isn't on the PATH.")
+        args = [binary, "-p", "--output-format", "json", "--system-prompt", system,
+                "--tools", "", "--strict-mcp-config", "--disable-slash-commands",
+                "--no-session-persistence"]
+        if model.api_id and model.api_id != "default":
+            args += ["--model", model.api_id]
+        raw = await _run_cli(args, prompt)
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise ProviderError(f"claude returned something that isn't JSON: {raw[:200]}") from exc
+        if isinstance(data, list):  # some versions print the whole message list
+            data = next((d for d in reversed(data) if d.get("type") == "result"), {})
+        if data.get("is_error") or data.get("subtype", "success") != "success":
+            raise ProviderError(f"claude: {str(data.get('result') or data.get('subtype'))[:300]}")
+        text = data.get("result") or ""
+        usage = data.get("usage") or {}
+        input_tokens = sum(int(usage.get(k) or 0) for k in (
+            "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+        cost = data.get("total_cost_usd")
+        return Completion(
+            text=text,
+            input_tokens=input_tokens or _estimate_tokens(system + prompt),
+            output_tokens=int(usage.get("output_tokens") or 0) or _estimate_tokens(text),
+            cost_usd=float(cost) if isinstance(cost, (int, float)) else None,
+            route="claude_code",
+        )
+
+
+class CodexProvider:
+    """Runs a call with `codex exec` on your Codex login, read-only and not saved."""
+
+    async def complete(self, model, system, prompt, temperature, max_tokens):
+        binary = cli_path("codex")
+        if not binary:
+            raise ProviderError("The codex command isn't installed or isn't on the PATH.")
+        args = [binary, "exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check",
+                "--ephemeral"]
+        if model.api_id and model.api_id != "default":
+            args += ["--model", model.api_id]
+        args.append("-")  # read the prompt from stdin
+        combined = f"{system}\n\n{ANSWER_ONLY}\n\n---\n\n{prompt}"
+        raw = await _run_cli(args, combined)
+        text, usage, error = "", {}, None
+        for line in raw.splitlines():
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            kind = event.get("type")
+            item = event.get("item") or {}
+            if kind == "item.completed" and item.get("type") == "agent_message":
+                text = item.get("text") or text
+            elif kind == "turn.completed":
+                usage = event.get("usage") or {}
+            elif kind in ("turn.failed", "error"):
+                error = (event.get("error") or {}).get("message") if isinstance(
+                    event.get("error"), dict) else event.get("message") or str(event)
+        if error and not text:
+            raise ProviderError(f"codex: {str(error)[:300]}")
+        if not text:
+            raise ProviderError("codex finished without an answer")
+        output = int(usage.get("output_tokens") or 0) + int(usage.get("reasoning_output_tokens") or 0)
+        return Completion(
+            text=text,
+            input_tokens=int(usage.get("input_tokens") or 0) or _estimate_tokens(combined),
+            output_tokens=output or _estimate_tokens(text),
+            route="codex",
+        )
+
+
 _PROVIDER_CLASSES = {
     "anthropic": AnthropicProvider,
     "openai": OpenAIProvider,
     "openai_compatible": OpenAIProvider,
     "google": GoogleProvider,
     "fake": FakeProvider,
+    "claude_code": ClaudeCodeProvider,
+    "codex": CodexProvider,
 }
 
 

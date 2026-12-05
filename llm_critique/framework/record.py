@@ -32,6 +32,8 @@ class Contribution(BaseModel):
     input_tokens: int = 0
     output_tokens: int = 0
     cost_usd: Optional[float] = 0.0
+    # How the call went: key (API key), claude_code or codex (your login), fake, host.
+    route: Optional[str] = None
     duration_ms: float = 0.0
     error: Optional[str] = None
     # Replay detail: what the agent was asked and what it could see.

@@ -1,7 +1,7 @@
 ---
 name: decision-flow
 description: Runs structured multi-perspective decision flows (expert-persona panels that debate, vote, red-team or iterate) and returns a decision record with a recommendation, confidence, dissent and cost. Use when the user wants to make or stress-test a decision, plan, proposal, design or strategy, for example "should we...", "go or no-go", "poke holes in this", "red-team this plan", "get several expert perspectives", "have them debate it", or asks to build, edit, compare or run a decision flow or critique-flow. Not for factual lookups or routine code review.
-compatibility: Engine mode needs the critique-flow command (pip install the critique repo), provider API keys in the environment and network access. Host mode needs neither.
+compatibility: Engine mode needs the critique-flow command and network access, plus either a signed-in claude or codex command or provider API keys. Host mode needs none of these.
 metadata:
   version: "0.2"
   source: https://github.com/sachafaust/critique
@@ -14,11 +14,13 @@ steps such as parallel, debate_judge, vote and iterate_until. Running it produce
 record: recommendation, confidence, who decided, each agent's position, dissent, cost.
 
 There are two ways to run one:
-- **Engine mode:** `critique-flow` calls real models from several vendors. Independent views,
-  real cost. Needs the CLI, API keys and network access.
+- **Engine mode:** `critique-flow` calls real models. Each agent's call goes, in this order, to:
+  your own login through the `claude` command (Claude models) or the `codex` command (OpenAI
+  models), so no API key is needed; or an API key from the environment or a keys file
+  (`~/.critique/keys.env`, `~/dev-keys` or `/dev-keys`). Independent calls, real dissent.
 - **Host mode:** you play every agent yourself, following a call plan from the CLI, and the CLI
-  builds the record from your answers. No keys, no network, no cost, but every view comes from
-  one model, so treat it as a rehearsal or a structured way to think, and say so.
+  builds the record from your answers. No login, keys or network, but every view comes from one
+  model, so treat it as a rehearsal or a structured way to think, and say so.
 
 ## Running the command
 
@@ -34,12 +36,15 @@ unclear, ask once. Write the question to a file (for example `q.txt`) and always
 
 ## 2. Pick the mode
 
-Run `critique-flow doctor --json`.
+Run `critique-flow doctor --json`. Each model shows its `route`: `claude_code` or `codex` (the
+user's login), `key` (an API key), or null (not available).
 - If neither the command nor the launcher exists, read `references/host-mode.md` section
   "Without the CLI".
-- If `engine_ready` is false (no model has a key, or no provider package), use host mode and tell
-  the user why in one line.
-- Otherwise offer engine mode, and host mode as the free alternative.
+- If `engine_ready` is false, use host mode and tell the user why in one line.
+- Otherwise use engine mode. If a flow you pick uses a model with no route, either run it with
+  `--model claude-code` (every agent on the Claude login) or `--model codex` (every agent on the
+  Codex login), whichever `doctor` shows as ready, and say that all agents then share one vendor;
+  or offer host mode.
 
 ## 3. Pick or draft a flow
 
@@ -53,16 +58,19 @@ roles before running it.
 
 ## 4. Estimate and confirm (engine mode)
 
-Run `critique-flow estimate <flow> --json`. Tell the user the maximum number of calls, the rough
-cost, the models and providers, and that the question text is sent to those providers. Wait for
-their yes before any real-model run. `--fake` (offline, free) and host mode need no yes.
+Run `critique-flow estimate <flow> --json` (with the same `--model` you'll run with). Tell the
+user the maximum number of calls, the rough cost, how the calls go (`routes`: their Claude or
+Codex login, or API keys), and that the question text is sent to those providers. Calls on a
+login count against their plan's usage, and the cost shown for them is the API-equivalent. Wait
+for their yes before any real-model run. `--fake` (offline, free) and host mode need no yes.
 
 ## 5. Run and report (engine mode)
 
 `critique-flow run <flow> -f q.txt --budget <the cap they agreed> --json`
 
 Exit codes: 0 done, 2 invalid flow or input, 3 stopped by the budget (the record is still
-printed), 4 a model's API key is missing.
+printed), 4 a model has no login or API key. If agents fail with a login error, tell the user to
+sign in to that command (`claude` or `codex`) and try again.
 
 ## 6. Host mode
 
@@ -84,7 +92,8 @@ modelled on public figures, not their actual views.
 
 ## Rules
 
-- Never put API keys in commands, files or flows; keys come from the environment.
+- Never put API keys in commands, files or flows, and never print a keys file; keys come from
+  the environment or the user's keys file, and `doctor` only says which names were found.
 - Never raise a flow's cost cap or `--budget` without the user's yes.
 - The question and the agents' answers stay on this machine except for the calls to the model
   providers in engine mode.

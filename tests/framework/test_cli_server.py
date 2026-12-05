@@ -12,13 +12,14 @@ from pathlib import Path
 import pytest
 
 from llm_critique.framework.cli import main
+
 from llm_critique.framework.models import ModelRegistry
 from llm_critique.framework.providers import FakeProvider, default_providers
 from llm_critique.framework.runstore import RunStore
 from llm_critique.framework.server import UI_SCRIPTS, make_server
 from llm_critique.framework.spec import FlowStore
 
-from .helpers import PERSONAS, ScriptedProvider
+from .helpers import PERSONAS, ScriptedProvider, isolate_accounts
 
 UI_DIR = Path(__file__).resolve().parents[2] / "llm_critique" / "framework" / "ui"
 SMOKE_DIR = Path(__file__).parent / "ui_smoke"
@@ -29,6 +30,7 @@ def isolated_home(tmp_path, monkeypatch):
     """Runs are saved under CRITIQUE_HOME; keep them out of the real home directory."""
     home = tmp_path / "critique-home"
     monkeypatch.setenv("CRITIQUE_HOME", str(home))
+    isolate_accounts(monkeypatch)
     return home
 
 

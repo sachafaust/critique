@@ -374,7 +374,7 @@
       const modelSelect = el("select", { onChange: (e) => { agent.model = e.target.value; touch(true); } },
         DF.state.meta.models.map((m) => el("option", {
           value: m.alias, selected: m.alias === agent.model,
-          text: `${DF.modelLabel(m.alias)}${m.provider === "fake" ? " · free" : m.available ? " · ready" : " · no API key"}`,
+          text: `${DF.modelLabel(m.alias)}${m.provider === "fake" ? " · free" : m.route === "claude_code" ? " · your Claude login" : m.route === "codex" ? " · your Codex login" : m.available ? " · ready" : " · no key or login"}`,
         })));
       const persona = DF.state.meta.personas.find((p) => p.key === agent.persona);
       const uses = [];

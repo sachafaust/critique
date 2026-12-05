@@ -292,6 +292,8 @@
         }
         if (d.vote) outcome.append(DF.badge("votes " + d.vote, "vote"));
         if (d.score !== null && d.score !== undefined) outcome.append(DF.badge("score " + DF.pct(d.score), "muted"));
+        if (d.route === "claude_code") outcome.append(DF.badge("via your Claude Code login", "muted"));
+        if (d.route === "codex") outcome.append(DF.badge("via your Codex login", "muted"));
         if (!d.recommendation && d.confidence === null) outcome.append(DF.badge("no structured answer", "warn"));
       }
       renderCallTime(item);

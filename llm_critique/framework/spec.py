@@ -208,6 +208,8 @@ def estimate(
         "missing_keys": sorted(
             {m.api_key_env for m in used.values() if not m.is_available() and m.api_key_env}
         ),
+        # How each model would be called: key, claude_code / codex (your login), fake, or None.
+        "routes": {alias: m.route() for alias, m in sorted(used.items())},
         "assumed_tokens_per_call": {
             "input": ESTIMATE_INPUT_TOKENS,
             "output": ESTIMATE_OUTPUT_TOKENS,

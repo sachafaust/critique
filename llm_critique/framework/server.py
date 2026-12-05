@@ -270,6 +270,7 @@ def make_handler(
                                 "alias": m.alias,
                                 "provider": m.provider,
                                 "available": m.is_available(),
+                                "route": m.route(),
                                 "description": m.description,
                                 "key_env": m.api_key_env,
                                 "input_per_mtok": m.input_per_mtok,

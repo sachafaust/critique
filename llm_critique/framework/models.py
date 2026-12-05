@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 from typing import Dict, List, Optional, Union
 
@@ -11,7 +12,35 @@ from pydantic import BaseModel, Field
 
 DEFAULT_MODELS_FILE = Path(__file__).parent / "models.yaml"
 
-PROVIDERS = ("anthropic", "openai", "openai_compatible", "google", "fake", "host")
+PROVIDERS = (
+    "anthropic", "openai", "openai_compatible", "google", "fake", "host", "claude_code", "codex",
+)
+
+# Providers that can also run through a command-line tool you're signed in to, so a call goes on
+# your Claude or ChatGPT account instead of an API key: anthropic -> `claude -p`,
+# openai -> `codex exec`.
+ACCOUNT_CLIS = {"anthropic": "claude", "claude_code": "claude", "openai": "codex", "codex": "codex"}
+ROUTE_LABELS = {
+    "key": "API key",
+    "claude_code": "your Claude Code login",
+    "codex": "your Codex login",
+    "fake": "offline fake model",
+    "host": "the assistant running the skill",
+}
+
+
+def cli_path(name: str) -> Optional[str]:
+    """Path of the `claude` or `codex` command, or None. CRITIQUE_CLAUDE_BIN / _CODEX_BIN override."""
+    override = os.getenv(f"CRITIQUE_{name.upper()}_BIN")
+    if override:
+        return override if os.path.exists(override) else None
+    return shutil.which(name)
+
+
+def route_preference() -> str:
+    """CRITIQUE_ROUTE: account (default: your logins first, then keys), key, or off (keys only)."""
+    value = (os.getenv("CRITIQUE_ROUTE") or "account").strip().lower()
+    return value if value in ("account", "key", "off") else "account"
 
 
 class ModelSpec(BaseModel):
@@ -28,11 +57,28 @@ class ModelSpec(BaseModel):
     max_output_tokens: int = 4096
     description: str = ""
 
-    def is_available(self) -> bool:
-        """True when the model can be called: fake always, others when their key is set."""
+    def route(self) -> Optional[str]:
+        """How a call to this model would go: key, claude_code, codex, fake, host, or None.
+
+        Claude models can run through `claude -p` and OpenAI models through `codex exec` when
+        those commands are installed, so you can use your own account without an API key.
+        """
         if self.provider in ("fake", "host"):
-            return True
-        return bool(self.api_key_env and os.getenv(self.api_key_env))
+            return self.provider
+        if self.provider in ("claude_code", "codex"):
+            return self.provider if cli_path(ACCOUNT_CLIS[self.provider]) else None
+        has_key = bool(self.api_key_env and os.getenv(self.api_key_env))
+        cli = ACCOUNT_CLIS.get(self.provider)
+        account = None
+        if cli and route_preference() != "off" and cli_path(cli):
+            account = "claude_code" if cli == "claude" else "codex"
+        if route_preference() == "key":
+            return "key" if has_key else account
+        return account or ("key" if has_key else None)
+
+    def is_available(self) -> bool:
+        """True when the model can be called by some route."""
+        return self.route() is not None
 
     def cost(self, input_tokens: int, output_tokens: int) -> Optional[float]:
         """USD cost of one call, or None when a needed price is unknown."""

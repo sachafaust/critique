@@ -89,3 +89,23 @@ models:
     output_per_mtok: 0.0
     max_output_tokens: 1024
     description: Offline deterministic model for tests, demos and flow design without API keys
+
+  # Your own accounts, through the command-line tools you're signed in to. No API key needed.
+  # Calls count against your Claude or ChatGPT plan. The sonnet, opus, haiku and gpt aliases
+  # above also go through these tools automatically when the tools are installed (set
+  # CRITIQUE_ROUTE=key to prefer API keys, or off to use keys only).
+  - alias: claude-code
+    provider: claude_code
+    api_id: default            # the model your Claude Code account uses by default
+    input_per_mtok: 3.0        # API-equivalent prices, used for budget caps only
+    output_per_mtok: 15.0
+    supports_temperature: false
+    description: Your Claude Code login (claude -p), with its default model
+
+  - alias: codex
+    provider: codex
+    api_id: default            # the model your Codex account uses by default
+    input_per_mtok: 2.5
+    output_per_mtok: 15.0
+    supports_temperature: false
+    description: Your Codex login (codex exec), with its default model

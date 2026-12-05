@@ -73,3 +73,11 @@ def providers(fake=None) -> Dict[str, object]:
 
 
 __all__ = ["ProviderError"]
+
+
+def isolate_accounts(monkeypatch):
+    """Keep the machine's claude/codex commands and keys files out of a test."""
+    monkeypatch.setenv("CRITIQUE_CLAUDE_BIN", "/nonexistent/claude")
+    monkeypatch.setenv("CRITIQUE_CODEX_BIN", "/nonexistent/codex")
+    monkeypatch.setenv("CRITIQUE_KEYS", "off")
+    monkeypatch.delenv("CRITIQUE_ROUTE", raising=False)

@@ -34,7 +34,8 @@ python -m llm_critique.framework validate panel-vote
 # Run a flow offline with the deterministic fake model (no API keys, no cost)
 python -m llm_critique.framework run design-debate --fake -q "Should we move auth to passkeys?"
 
-# Run for real (needs the provider keys named in models.yaml, such as ANTHROPIC_API_KEY)
+# Run for real: Claude models use your Claude Code login if you have it, otherwise the keys in
+# models.yaml such as ANTHROPIC_API_KEY, read from your shell or from /dev-keys
 python -m llm_critique.framework run expert-panel-synthesis -q "Should we raise prices 10%?"
 
 # Run several flows on the same question and compare them
@@ -148,7 +149,68 @@ Commands the skill uses, all with `--json`:
 | `record FLOW -f q.txt --answers answers.md` | host mode: the decision record, saved to history |
 
 Exit codes: 0 ok, 2 invalid flow or input, 3 stopped by the budget or call limit (the record is
-still printed), 4 a model's API key is missing, 5 host mode still needs answers.
+still printed), 4 a model has neither an API key nor a login to run on, 5 host mode still needs answers.
+
+## Running on your Claude Code or Codex login
+
+You don't need API keys for the models your own tools already sign in to:
+
+- **Claude models** (sonnet, opus, haiku) run through `claude -p` on your Claude Code login when
+  the `claude` command is installed.
+- **OpenAI models** (gpt) run through `codex exec` on your Codex login when the `codex` command is
+  installed.
+- **Everything else** (gemini-flash, grok, any OpenAI-compatible model) still needs its API key.
+
+So a flow whose agents all use Claude models runs with no configuration once you're signed in to
+Claude Code. To run any flow entirely on one login, override every agent's model:
+
+```bash
+python -m llm_critique.framework run design-debate --model claude-code -q "..."
+python -m llm_critique.framework run design-debate --model codex -q "..."
+```
+
+`claude-code` and `codex` are aliases in models.yaml for "whatever model that tool uses by
+default". Each call runs the command with no tools, no MCP servers and no saved session, in an
+empty temporary folder, with the persona as the system prompt and the prompt on stdin. Codex runs
+with a read-only sandbox.
+
+`CRITIQUE_ROUTE` chooses between a login and a key when both are there:
+
+| Value | Behaviour |
+| --- | --- |
+| `account` (default) | use the login when the command is installed, otherwise the key |
+| `key` | use the key when it's set, otherwise the login |
+| `off` | keys only, never the logins |
+
+`CRITIQUE_CLAUDE_BIN` and `CRITIQUE_CODEX_BIN` point to the commands when they aren't on your
+PATH. `CRITIQUE_CLI_TIMEOUT` sets the time limit for one call, 600 seconds by default.
+
+Calls on a login count against that plan's usage, not an API bill. The cost in the decision
+record is what the same tokens would cost on the API: Claude Code reports that figure itself, and
+for Codex it's worked out from the prices in models.yaml. The replay shows "via your Claude Code
+login" or "via your Codex login" on each agent's outcome.
+
+### Keys files
+
+Keys are also read from files, so you don't have to export them in every shell. Each of these
+that exists is read, and the first value found for a name wins:
+
+1. the file or folder in `$CRITIQUE_KEYS`
+2. `~/.critique/keys.env`
+3. `~/dev-keys`, then `~/.dev-keys`
+4. `/dev-keys`
+
+Each can be a file of `NAME=value` lines (`export NAME=value` and quotes are fine, `#` starts a
+comment) or a folder holding either `.env` files or one file per key, named for the key
+(`ANTHROPIC_API_KEY` or `ANTHROPIC_API_KEY.txt`) with the value inside. Only names ending in
+`_API_KEY`, or named as a key in models.yaml, are loaded, so a keys file can't change `PATH` or
+anything else. A variable already set in your shell wins over a file. Keys loaded from files are
+not passed on to `claude` or `codex`, so those keep using your login. `CRITIQUE_KEYS=off` turns
+keys files off.
+
+`doctor` shows how each model will run (`via your Claude Code login`, `via ANTHROPIC_API_KEY`,
+or what's missing), where `claude` and `codex` were found, and which keys files were read, by
+name only, never the values.
 
 ## Flow format
 
@@ -281,6 +343,10 @@ play every built-in flow in host mode.
 
 - The Anthropic, OpenAI, OpenAI-compatible and Google adapters are written against the
   providers' current SDKs but have not yet been exercised against the live APIs.
+- Running on a Claude Code or Codex login is tested with stand-in commands that mimic their
+  output, not yet against the real `claude` and `codex` commands. The flags come from
+  `claude --help` and Codex's non-interactive docs; if a release changes them, `doctor` still
+  shows the route and a failing call is recorded as that agent's error.
 - Flows run steps one after another; branching on a result is not a primitive yet.
 - The skill has been checked against the Agent Skills format and in automated tests, not yet
   inside a live Claude Code or Codex session. Codex has moved its user skills folder between

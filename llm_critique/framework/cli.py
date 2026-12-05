@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 import platform
 import sys
 from pathlib import Path
@@ -35,7 +36,8 @@ from typing import Any, Dict, List, Optional
 
 from .compare import compare_flows_sync, summary_rows
 from .engine import run_flow_sync
-from .models import ModelRegistry
+from .keys import load_keys
+from .models import ROUTE_LABELS, ModelRegistry, cli_path, route_preference
 from .personas import PersonaLibrary
 from .primitives import REGISTRY
 from .record import Event
@@ -326,7 +328,10 @@ def _cmd_estimate(args, store, registry, personas) -> int:
         return EXIT_INVALID
     info["flow"] = flow.spec.id
     info["budget_usd"] = args.budget if args.budget is not None else info["cap_usd"]
-    info["sends_question_to"] = [p for p in info["providers"] if p not in ("fake", "host")]
+    info["sends_question_to"] = sorted({
+        {"claude_code": "anthropic", "codex": "openai"}.get(p, p)
+        for p in info["providers"] if p not in ("fake", "host")
+    })
     if args.json:
         _emit(info)
         return 0
@@ -336,6 +341,8 @@ def _cmd_estimate(args, store, registry, personas) -> int:
              else "cost unknown")
           + f", capped at ${info['budget_usd']:.2f}")
     print("Models: " + ", ".join(f"{a} -> {m}" for a, m in info["agent_models"].items()))
+    for alias, route in info["routes"].items():
+        print(f"  {alias}: " + (f"via {ROUTE_LABELS.get(route, route)}" if route else "no route"))
     if info["missing_keys"]:
         print("Missing keys: " + ", ".join(info["missing_keys"]))
     return 0
@@ -375,7 +382,8 @@ def _cmd_run(args, store, registry, personas, runs) -> int:
         return EXIT_INVALID
     if info["missing_keys"]:
         print("Missing API key(s): " + ", ".join(info["missing_keys"])
-              + ". Set them in the environment, or use --fake or host mode.", file=sys.stderr)
+              + ". Set them in the environment or a keys file (see `doctor`), install and sign in "
+              "to the claude or codex command, or use --fake or host mode.", file=sys.stderr)
         return EXIT_MISSING_KEY
     result = run_flow_sync(
         flow, question, registry, personas,
@@ -510,7 +518,8 @@ def _cmd_history(args, runs) -> int:
     return 0
 
 
-def doctor_report(store: FlowStore, registry: ModelRegistry, runs: RunStore) -> Dict[str, Any]:
+def doctor_report(store: FlowStore, registry: ModelRegistry, runs: RunStore,
+                  keys_report: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     from . import skillpkg
 
     def has_module(name: str) -> bool:
@@ -521,13 +530,15 @@ def doctor_report(store: FlowStore, registry: ModelRegistry, runs: RunStore) -> 
 
     models = []
     for m in registry.all():
-        sdk = SDK_MODULES.get(m.provider)
+        route = m.route()
+        sdk = SDK_MODULES.get(m.provider) if route == "key" else None
         sdk_ok = True if sdk is None else has_module(sdk)
-        key_ok = m.is_available()
         models.append({
             "alias": m.alias, "provider": m.provider, "api_key_env": m.api_key_env,
-            "key_present": key_ok, "sdk_package": sdk, "sdk_installed": sdk_ok,
-            "ready": key_ok and sdk_ok,
+            "key_present": bool(m.api_key_env and os.getenv(m.api_key_env)),
+            "route": route, "via": ROUTE_LABELS.get(route or "", None),
+            "sdk_package": SDK_MODULES.get(m.provider), "sdk_installed": sdk_ok,
+            "ready": route is not None and sdk_ok,
         })
     live = [m for m in models if m["provider"] not in ("fake", "host")]
     try:
@@ -550,6 +561,9 @@ def doctor_report(store: FlowStore, registry: ModelRegistry, runs: RunStore) -> 
         "runs_saved": len(runs.list(limit=100000)),
         "models": models,
         "engine_ready": any(m["ready"] for m in live),
+        "accounts": {name: cli_path(name) for name in ("claude", "codex")},
+        "route_preference": route_preference(),
+        "keys_files": keys_report or [],
         "ready_models": [m["alias"] for m in live if m["ready"]],
         "host_mode_ready": True,
         "skill": skills,
@@ -557,23 +571,29 @@ def doctor_report(store: FlowStore, registry: ModelRegistry, runs: RunStore) -> 
     }
 
 
-def _cmd_doctor(args, store, registry, runs) -> int:
-    report = doctor_report(store, registry, runs)
+def _cmd_doctor(args, store, registry, runs, keys_report=None) -> int:
+    report = doctor_report(store, registry, runs, keys_report)
     if args.json:
         _emit(report)
         return 0
     print(f"Python {report['python']}, package {report['package_version'] or 'not installed'}")
     print(f"Home: {report['home']} ({report['flows']} flows, {report['runs_saved']} saved runs)")
+    for name, path in report["accounts"].items():
+        print(f"{name} command: {path or 'not found'}")
+    for item in report["keys_files"]:
+        names = ", ".join(item["loaded"]) or "nothing new"
+        print(f"Keys file {item['source']}: loaded {names}")
     for m in report["models"]:
         if m["provider"] in ("fake", "host"):
             continue
-        needs = []
-        if not m["key_present"]:
-            needs.append(f"needs {m['api_key_env']}")
-        if not m["sdk_installed"]:
+        if m["ready"]:
+            state = f"ready, via {m['via']}"
+        elif m["route"] is None:
+            state = f"needs {m['api_key_env']}" if m["api_key_env"] else "its command isn't installed"
+        else:
             pip_name = PIP_NAMES.get(m["sdk_package"], m["sdk_package"])
-            needs.append(f"needs pip install {pip_name}")
-        print(f"  {m['alias']:<14} {'ready' if m['ready'] else ', '.join(needs)}")
+            state = f"needs pip install {pip_name}"
+        print(f"  {m['alias']:<14} {state}")
     print("Engine mode: " + ("ready" if report["engine_ready"] else "no live model ready")
           + ". Host mode: always available.")
     for target, info in report["skill"].items():
@@ -635,6 +655,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.command == "install-skill":
         return _cmd_install_skill(args)
     registry = ModelRegistry.load(args.models)
+    keys_report = load_keys([m.api_key_env for m in registry.all() if m.api_key_env])
     personas = PersonaLibrary()
     home = critique_home(args.home)
     store = FlowStore(args.flows_dir or home / "flows")
@@ -651,7 +672,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.command == "history":
         return _cmd_history(args, runs)
     if args.command == "doctor":
-        return _cmd_doctor(args, store, registry, runs)
+        return _cmd_doctor(args, store, registry, runs, keys_report)
     if args.command == "schema":
         _emit(schema_report(registry, personas))
         return 0
