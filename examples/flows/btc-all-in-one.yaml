@@ -1,0 +1,183 @@
+id: btc-all-in-one
+name: 'Bitcoin: five frameworks in one flow'
+description: Debate, red team, Delphi, pre-mortem and sub-panels run as stages of one flow (each sees earlier stages), then a final chair decides.
+use_when: Stress-test an investment decision with a fixed panel.
+tags:
+- decision
+- investing
+- bitcoin
+agents:
+  buffett:
+    persona: warren_buffett
+    model: opus
+    role: 'Value lens: intrinsic value, margin of safety, downside.'
+  dalio:
+    persona: ray_dalio
+    model: opus
+    role: 'Macro lens: debt cycles, currency debasement, diversification.'
+  feynman:
+    persona: richard_feynman
+    model: opus
+    role: 'Evidence lens: separate narrative from data.'
+  andreessen:
+    persona: mark_andreessen
+    model: opus
+    role: 'Technology lens: adoption, network effects, upside.'
+  musk:
+    persona: elon_musk
+    model: opus
+    role: First-principles lens on money and long-term trends.
+  nadella:
+    persona: satya_nadella
+    model: opus
+    role: 'Institutional lens: enterprise adoption and trust.'
+  pichai:
+    persona: sundar_pichai
+    model: opus
+    role: 'Platform lens: regulation, platform risk, measured bets.'
+  jobs:
+    persona: steve_jobs
+    model: opus
+    role: 'Product lens: does Bitcoin work as something people use?'
+  conrad:
+    persona: parker_conrad
+    model: opus
+    role: 'Execution lens: sizing, custody, cash management.'
+  sinek:
+    persona: simon_sinek
+    model: opus
+    role: 'Purpose lens: the investor''s why, horizon and conviction.'
+  voss:
+    persona: chris_voss
+    model: opus
+    role: 'Psychology lens: sentiment, fear and FOMO.'
+  judge:
+    model: opus
+    role: 'Stage 1 judge: decide the bull vs bear debate.'
+  redteam_judge:
+    model: opus
+    role: 'Stage 2 judge: rule on the hardened plan.'
+  facilitator:
+    model: opus
+    role: Stage 3 Delphi facilitator and tie-breaker.
+  pm_chair:
+    model: opus
+    role: Stage 4 pre-mortem chair and tie-breaker.
+  macro_chair:
+    model: opus
+    role: macro/value sub-panel chair. Speak only for the macro/value sub-panel (buffett, dalio, feynman).
+  tech_chair:
+    model: opus
+    role: tech/adoption sub-panel chair. Speak only for the tech/adoption sub-panel (andreessen, musk, nadella, pichai, jobs).
+  behavior_chair:
+    model: opus
+    role: behavior/execution sub-panel chair. Speak only for the behavior/execution sub-panel (voss, sinek, conrad).
+  sub_tiebreak:
+    model: opus
+    role: Stage 5 tie-breaker between sub-panels.
+  final_chair:
+    model: opus
+    role: Final chair. Weigh the conclusions of all five stages and give one recommendation.
+steps:
+- debate_judge:
+    for:
+    - andreessen
+    - musk
+    - dalio
+    - jobs
+    against:
+    - buffett
+    - feynman
+    - voss
+    - pichai
+    judge: judge
+    rounds: 2
+- single:
+    agent: conrad
+    instruction: 'Blue team: draft a concrete Bitcoin investment policy for a typical long-term investor: buy now / wait / don''t, position size, entry method, custody, rebalancing, exit and stop rules.'
+- iterate_until:
+    do:
+    - parallel:
+        agents: &id001
+        - buffett
+        - feynman
+        - voss
+        - dalio
+        instruction: 'Red team: attack the latest blue-team plan. Name its weakest assumptions and failure modes. SCORE is how well the plan holds up (0 to 1).'
+    - single:
+        agent: conrad
+        instruction: 'Blue team: harden the plan against every red-team attack. Restate the full revised plan.'
+    until:
+      agents: *id001
+      field: score
+      aggregate: min
+      gte: 0.8
+    max: 3
+- synthesize:
+    agent: redteam_judge
+- parallel:
+    agents: &id002
+    - buffett
+    - dalio
+    - feynman
+    - andreessen
+    - musk
+    - nadella
+    - pichai
+    - jobs
+    - conrad
+    - sinek
+    - voss
+    instruction: 'Delphi round 1: give your independent analysis and a provisional buy-now / wait / dont-invest call.'
+- single:
+    agent: facilitator
+    instruction: 'Delphi facilitator: write an unattributed summary of the round-1 views (no names): the range of calls, the strongest arguments on each side, and the open disagreements.'
+- parallel:
+    agents: *id002
+    instruction: 'Delphi round 2: read the facilitator''s summary. Revise or hold your view, and say explicitly what changed your mind or why it did not.'
+- vote:
+    agents: *id002
+    options: &id003
+    - buy-now
+    - wait
+    - dont-invest
+    method: confidence_weighted
+    tie_break: facilitator
+- parallel:
+    agents: *id002
+    instruction: 'Pre-mortem: it is December 2031 and the decision taken in December 2026 on whether to buy Bitcoin turned out to be a disaster. Explain the most likely story of what went wrong, both for
+      having bought and for having stayed out.'
+- synthesize:
+    agent: pm_chair
+    instruction: Rank the failure modes raised in the pre-mortem by likelihood times impact, and say which are avoidable by position sizing or rules.
+- vote:
+    agents: *id002
+    options: *id003
+    method: confidence_weighted
+    tie_break: pm_chair
+- parallel:
+    agents: *id002
+- single:
+    agent: macro_chair
+    instruction: 'Synthesize ONLY the macro/value sub-panel''s views (buffett, dalio, feynman); ignore the other panelists. Give the sub-panel''s call: buy-now, wait or dont-invest.'
+- single:
+    agent: tech_chair
+    instruction: 'Synthesize ONLY the tech/adoption sub-panel''s views (andreessen, musk, nadella, pichai, jobs); ignore the other panelists. Give the sub-panel''s call: buy-now, wait or dont-invest.'
+- single:
+    agent: behavior_chair
+    instruction: 'Synthesize ONLY the behavior/execution sub-panel''s views (voss, sinek, conrad); ignore the other panelists. Give the sub-panel''s call: buy-now, wait or dont-invest.'
+- vote:
+    agents:
+    - macro_chair
+    - tech_chair
+    - behavior_chair
+    options: *id003
+    method: confidence_weighted
+    tie_break: sub_tiebreak
+- synthesize:
+    agent: final_chair
+    instruction: 'Five decision frameworks ran above in order: debate, red team, Delphi, pre-mortem, sub-panels. Weigh their conclusions, note where later stages may have anchored on earlier ones, and give
+      one final recommendation: buy-now, wait or dont-invest, with sizing, key risks and the signals that would change the call.'
+stop:
+  max_cost_usd: 30.0
+  max_calls: 150

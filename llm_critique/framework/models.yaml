@@ -3,8 +3,8 @@
 # One entry per model alias. Flows refer to models by alias, so a model upgrade is a one-line
 # change here. Prices are USD per million tokens and are used for budget caps and cost reports.
 #
-# Standard (non-batch, non-cached) prices were checked on 2026-11-30 against Anthropic's model
-# pricing, OpenAI's gpt-5.4 model page, Google's Gemini API pricing page and xAI's retirement
+# Standard (non-batch, non-cached) prices were checked against Anthropic's model pricing
+# (Claude 5.5 family, 2026-12-08), OpenAI's gpt-5.4 model page, Google's Gemini API pricing page and xAI's retirement
 # notice. Prices change: re-check before relying on cost numbers. A null price means "unknown":
 # runs still work, but the cost in the decision record is marked incomplete.
 #
@@ -25,15 +25,47 @@
 models:
   - alias: sonnet
     provider: anthropic
+    api_id: claude-sonnet-5-5
+    api_key_env: ANTHROPIC_API_KEY
+    input_per_mtok: 2.0
+    output_per_mtok: 10.0
+    supports_temperature: false
+    max_output_tokens: 4096
+    description: Balanced reasoning, good default for critics and synthesizers
+
+  - alias: opus
+    provider: anthropic
+    api_id: claude-opus-5-5
+    api_key_env: ANTHROPIC_API_KEY
+    input_per_mtok: 4.0
+    output_per_mtok: 20.0
+    supports_temperature: false
+    max_output_tokens: 4096
+    description: Deep reasoning, good for judges and final decisions
+
+  - alias: haiku
+    provider: anthropic
+    api_id: claude-haiku-5-5
+    api_key_env: ANTHROPIC_API_KEY
+    input_per_mtok: 0.1         # prompts up to 100K tokens; $0.50 / $2.50 beyond
+    output_per_mtok: 0.5
+    supports_temperature: false
+    max_output_tokens: 4096
+    description: Fast and cheap, good for scouts, summarizers and wide panels
+
+  # Pinned previous-generation Claude models, for flows that must not move when the
+  # sonnet / opus / haiku aliases above are upgraded.
+  - alias: sonnet-4-6
+    provider: anthropic
     api_id: claude-sonnet-4-6
     api_key_env: ANTHROPIC_API_KEY
     input_per_mtok: 3.0
     output_per_mtok: 15.0
     supports_temperature: false
     max_output_tokens: 4096
-    description: Balanced reasoning, good default for critics and synthesizers
+    description: Claude Sonnet 4.6, pinned
 
-  - alias: opus
+  - alias: opus-4-6
     provider: anthropic
     api_id: claude-opus-4-6
     api_key_env: ANTHROPIC_API_KEY
@@ -41,9 +73,9 @@ models:
     output_per_mtok: 25.0
     supports_temperature: false
     max_output_tokens: 4096
-    description: Deep reasoning, good for judges and final decisions
+    description: Claude Opus 4.6, pinned
 
-  - alias: haiku
+  - alias: haiku-4-5
     provider: anthropic
     api_id: claude-haiku-4-5
     api_key_env: ANTHROPIC_API_KEY
@@ -51,7 +83,7 @@ models:
     output_per_mtok: 5.0
     supports_temperature: false
     max_output_tokens: 4096
-    description: Fast and cheap, good for scouts, summarizers and wide panels
+    description: Claude Haiku 4.5, pinned
 
   - alias: gpt
     provider: openai

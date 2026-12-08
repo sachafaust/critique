@@ -32,9 +32,10 @@ def test_registry_loads_builtin_models_and_prices():
     reg = ModelRegistry.load()
     assert {"sonnet", "opus", "haiku", "gpt", "fake"} <= set(reg.aliases())
     sonnet = reg.get("sonnet")
-    assert sonnet.cost(1_000_000, 1_000_000) == pytest.approx(18.0)
+    assert sonnet.cost(1_000_000, 1_000_000) == pytest.approx(12.0)
+    assert reg.get("sonnet-4-6").cost(1_000_000, 1_000_000) == pytest.approx(18.0)
     assert reg.get("fake").is_available()
-    assert reg.get("opus").cost(1_000_000, 0) == pytest.approx(5.0)
+    assert reg.get("opus").cost(1_000_000, 0) == pytest.approx(4.0)
     unpriced = ModelSpec(alias="x", provider="fake", api_id="x")
     assert unpriced.cost(10, 10) is None
 

@@ -56,6 +56,21 @@ Every agent named in a step must be defined under `agents`. Steps run top to bot
   and a rough cost before anything runs.
 - Use `iterate_until` for drafting and red-teaming: a proposer revises until critics score it
   high enough.
+- Give a step an `instruction` to make the same persona agents do different jobs in different
+  steps (pre-mortem, red-team attack, Delphi round 2).
+- Only each agent's latest answer stays in the shared context. In a multi-stage flow, give each
+  stage its own judge or chair so its conclusion isn't overwritten.
+- `stop.max_calls` defaults to 50. A vote after a parallel step asks every voter again, so 11
+  voters cost 22 calls. Raise `max_calls` for big panels.
+- Real runs often cost 2–4 times the estimate. Leave budget headroom.
+
+## YAML gotchas
+
+- Quote any role or instruction that contains a comma or a colon. In
+  `{persona: elon_musk, model: opus, role: Analyze cost, speed and risk.}` YAML reads
+  `speed and risk.` as a new key, and validation reports "Extra inputs are not permitted".
+  Write `role: "Analyze cost, speed and risk."`.
+- Write `for:` (not `for_`) in `debate_judge`.
 
 ## Example: red team until the plan holds
 

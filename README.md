@@ -2,6 +2,34 @@
 
 A powerful CLI tool that uses a **creator-critic iterative workflow** to generate high-quality content. Multiple AI models work together: one creates content, while others provide detailed critique and feedback, iterating until convergence.
 
+## 🧭 New: decision flow framework
+
+Put a hard decision in front of a panel of AI experts (Buffett, Feynman, Russinovich, …) and get
+back a decision you can inspect: a recommendation, a confidence, who decided, each position, the
+dissent and the cost, plus a replay of the whole conversation.
+
+```bash
+pip install -e .
+critique-flow doctor                                  # runs on your Claude Code / Codex login, or API keys
+echo "Should we raise prices 10%?" > q.txt
+critique-flow suggest -f q.txt                        # which decision method fits
+critique-flow run expert-panel-synthesis -f q.txt --fake      # free rehearsal
+critique-flow run expert-panel-synthesis -f q.txt --budget 2  # real run
+critique-flow ui                                      # replay it in the browser
+```
+
+Methods include expert panels, votes, bull/bear debates, red teams, Delphi, pre-mortems, blind peer
+review and multi-framework comparisons. You can run them from the CLI, the browser app, or by
+asking Claude Code or Codex with the `decision-flow` skill.
+
+**→ [Decision flow documentation](docs/framework/README.md)** ·
+[Getting started](docs/framework/getting-started.md) ·
+[Cookbook](docs/framework/cookbook.md) ·
+[Examples](examples/README.md) ·
+[CHANGELOG](CHANGELOG.md)
+
+The rest of this README covers the original `llm-critique` creator-critic tool.
+
 ## 🚀 Features
 
 - **Creator-Critic Architecture**: One model creates, others critique and improve iteratively
@@ -14,11 +42,6 @@ A powerful CLI tool that uses a **creator-critic iterative workflow** to generat
 - **Multiple Output Formats**: Human-readable or JSON output
 
 ## 📚 Documentation
-
-### Decision flow framework (new)
-Build multi-agent decision flows (debates, panels, votes, F3EAD loops) from personas and models in
-YAML or in a browser-based flow builder, then run them and compare the results. Start with
-`python -m llm_critique.framework ui`. See **[FRAMEWORK.md](FRAMEWORK.md)**.
 
 ### Quick Links
 - **[🚀 Getting Started Guide](GETTING_STARTED.md)**: Complete step-by-step setup and usage tutorial
