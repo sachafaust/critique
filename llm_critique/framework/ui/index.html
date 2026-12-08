@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Decision flows</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="util.js" defer></script>
+  <script src="layout.js" defer></script>
+  <script src="canvas.js" defer></script>
+  <script src="view-ask.js" defer></script>
+  <script src="view-library.js" defer></script>
+  <script src="view-editor.js" defer></script>
+  <script src="view-replay.js" defer></script>
+  <script src="view-notebook.js" defer></script>
+  <script src="view-runs.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#view">Skip to content</a>
+  <header class="topnav">
+    <a class="brand" href="#/ask"><span class="brand-mark" aria-hidden="true">◆</span> Decision flows</a>
+    <nav aria-label="Main">
+      <a href="#/ask" data-nav="ask">Ask</a>
+      <a href="#/library" data-nav="library">Library</a>
+      <a href="#/runs" data-nav="runs">Runs</a>
+      <a href="#/notebook" data-nav="notebook">Notebook</a>
+      <a href="#/insights" data-nav="insights">Insights</a>
+    </nav>
+    <span class="nav-spacer"></span>
+    <span id="key-status" class="small muted"></span>
+    <button id="theme" type="button" class="btn ghost small" aria-label="Switch light or dark theme">◐</button>
+  </header>
+  <main id="view" tabindex="-1"></main>
+  <div id="toast" class="toast-box" aria-live="polite"></div>
+</body>
+</html>

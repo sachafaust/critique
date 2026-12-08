@@ -1,0 +1,143 @@
+# Model registry for the decision flow framework.
+#
+# One entry per model alias. Flows refer to models by alias, so a model upgrade is a one-line
+# change here. Prices are USD per million tokens and are used for budget caps and cost reports.
+#
+# Standard (non-batch, non-cached) prices were checked against Anthropic's model pricing
+# (Claude 5.5 family, 2026-12-08), OpenAI's gpt-5.4 model page, Google's Gemini API pricing page and xAI's retirement
+# notice. Prices change: re-check before relying on cost numbers. A null price means "unknown":
+# runs still work, but the cost in the decision record is marked incomplete.
+#
+# Anthropic's current API version rejects temperature on every model, so the Anthropic entries
+# set supports_temperature: false and a flow's temperature is not sent to them.
+#
+# Fields:
+#   alias            name used in flow specs
+#   provider         anthropic | openai | openai_compatible | google | fake
+#   api_id           model ID sent to the provider
+#   api_key_env      environment variable holding the key (not needed for fake)
+#   base_url         only for openai_compatible
+#   input_per_mtok   USD per 1M input tokens
+#   output_per_mtok  USD per 1M output tokens
+#   supports_temperature  false for reasoning models that reject the parameter
+#   max_output_tokens     default cap on output tokens
+
+models:
+  - alias: sonnet
+    provider: anthropic
+    api_id: claude-sonnet-5-5
+    api_key_env: ANTHROPIC_API_KEY
+    input_per_mtok: 2.0
+    output_per_mtok: 10.0
+    supports_temperature: false
+    max_output_tokens: 4096
+    description: Balanced reasoning, good default for critics and synthesizers
+
+  - alias: opus
+    provider: anthropic
+    api_id: claude-opus-5-5
+    api_key_env: ANTHROPIC_API_KEY
+    input_per_mtok: 4.0
+    output_per_mtok: 20.0
+    supports_temperature: false
+    max_output_tokens: 4096
+    description: Deep reasoning, good for judges and final decisions
+
+  - alias: haiku
+    provider: anthropic
+    api_id: claude-haiku-5-5
+    api_key_env: ANTHROPIC_API_KEY
+    input_per_mtok: 0.1         # prompts up to 100K tokens; $0.50 / $2.50 beyond
+    output_per_mtok: 0.5
+    supports_temperature: false
+    max_output_tokens: 4096
+    description: Fast and cheap, good for scouts, summarizers and wide panels
+
+  # Pinned previous-generation Claude models, for flows that must not move when the
+  # sonnet / opus / haiku aliases above are upgraded.
+  - alias: sonnet-4-6
+    provider: anthropic
+    api_id: claude-sonnet-4-6
+    api_key_env: ANTHROPIC_API_KEY
+    input_per_mtok: 3.0
+    output_per_mtok: 15.0
+    supports_temperature: false
+    max_output_tokens: 4096
+    description: Claude Sonnet 4.6, pinned
+
+  - alias: opus-4-6
+    provider: anthropic
+    api_id: claude-opus-4-6
+    api_key_env: ANTHROPIC_API_KEY
+    input_per_mtok: 5.0
+    output_per_mtok: 25.0
+    supports_temperature: false
+    max_output_tokens: 4096
+    description: Claude Opus 4.6, pinned
+
+  - alias: haiku-4-5
+    provider: anthropic
+    api_id: claude-haiku-4-5
+    api_key_env: ANTHROPIC_API_KEY
+    input_per_mtok: 1.0
+    output_per_mtok: 5.0
+    supports_temperature: false
+    max_output_tokens: 4096
+    description: Claude Haiku 4.5, pinned
+
+  - alias: gpt
+    provider: openai
+    api_id: gpt-5.4
+    api_key_env: OPENAI_API_KEY
+    input_per_mtok: 2.5
+    output_per_mtok: 15.0
+    supports_temperature: false
+    max_output_tokens: 4096
+    description: OpenAI frontier model, useful as an independent second opinion
+
+  - alias: gemini-flash
+    provider: google
+    api_id: gemini-2.5-flash
+    api_key_env: GOOGLE_API_KEY
+    input_per_mtok: 0.3
+    output_per_mtok: 2.5
+    max_output_tokens: 4096
+    description: Fast, low-cost Google model (output price includes thinking tokens)
+
+  - alias: grok
+    provider: openai_compatible
+    api_id: grok-4.3
+    api_key_env: XAI_API_KEY
+    base_url: https://api.x.ai/v1
+    input_per_mtok: 1.25
+    output_per_mtok: 2.5
+    max_output_tokens: 4096
+    description: xAI model through its OpenAI-compatible API (grok-3 was retired in May 2026)
+
+  - alias: fake
+    provider: fake
+    api_id: fake
+    input_per_mtok: 0.0
+    output_per_mtok: 0.0
+    max_output_tokens: 1024
+    description: Offline deterministic model for tests, demos and flow design without API keys
+
+  # Your own accounts, through the command-line tools you're signed in to. No API key needed.
+  # Calls count against your Claude or ChatGPT plan. The sonnet, opus, haiku and gpt aliases
+  # above also go through these tools automatically when the tools are installed (set
+  # CRITIQUE_ROUTE=key to prefer API keys, or off to use keys only).
+  - alias: claude-code
+    provider: claude_code
+    api_id: default            # the model your Claude Code account uses by default
+    input_per_mtok: 3.0        # API-equivalent prices, used for budget caps only
+    output_per_mtok: 15.0
+    supports_temperature: false
+    description: Your Claude Code login (claude -p), with its default model
+
+  - alias: codex
+    provider: codex
+    api_id: default            # the model your Codex account uses by default
+    input_per_mtok: 2.5
+    output_per_mtok: 15.0
+    supports_temperature: false
+    description: Your Codex login (codex exec), with its default model

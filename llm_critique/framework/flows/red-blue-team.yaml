@@ -1,0 +1,23 @@
+id: red-blue-team
+name: Red team, blue team
+description: >
+  Blue proposes a plan, red attacks it, and blue hardens it, until red scores the plan at 0.8 or
+  higher or three rounds pass. A judge then writes the decision.
+use_when: "A plan must hold up against attack: security, abuse or failure modes, hardened over rounds."
+tags: [security, adversarial]
+agents:
+  blue: {persona: mark_russinovich, model: sonnet, role: "Blue team: propose and then harden the plan."}
+  red:
+    persona: caleb_sima
+    model: gpt
+    role: "Red team: attack blue's latest plan. SCORE is how well it holds up."
+  judge: {persona: sacha_faust, model: opus, role: Decide whether the hardened plan is ready to adopt.}
+steps:
+  - iterate_until:
+      max: 3
+      until: {agents: [red], field: score, gte: 0.8}
+      do:
+        - single: blue
+        - single: red
+  - synthesize: judge
+stop: {max_cost_usd: 1.5}

@@ -1,0 +1,25 @@
+id: f3ead-cycle
+name: F3EAD cycle
+description: >
+  Find, Fix, Finish, Exploit, Analyze as a pipeline, repeated until the analyst is confident,
+  then Disseminate writes the decision brief. Each phase sees the phases before it.
+use_when: "An incident, threat or intelligence problem needs the full find, fix, finish, exploit, analyze cycle and a brief."
+tags: [security, intelligence, f3ead]
+agents:
+  find: {model: haiku, role: "Find: identify the problem, the signals and what is still unknown."}
+  fix: {model: haiku, role: "Fix: pin down scope, root cause and the decision that has to be made."}
+  finish: {model: sonnet, role: "Finish: propose the concrete action and how it will be executed."}
+  exploit: {model: haiku, role: "Exploit: extract lessons, reusable patterns and second-order effects."}
+  analyze:
+    persona: sacha_faust
+    model: opus
+    role: "Analyze: test the reasoning so far. CONFIDENCE is how ready this is to act on."
+  disseminate: {model: sonnet, role: "Disseminate: write a short decision brief for executives."}
+steps:
+  - iterate_until:
+      max: 3
+      until: {agents: [analyze], field: confidence, gte: 0.8}
+      do:
+        - sequential: [find, fix, finish, exploit, analyze]
+  - single: disseminate
+stop: {max_cost_usd: 2.0}

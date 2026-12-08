@@ -1,0 +1,72 @@
+id: btc-bull-bear
+name: 'Bitcoin: bull vs bear debate'
+description: Four bulls debate four bears over two rounds; a neutral judge decides.
+use_when: Stress-test an investment decision with a fixed panel.
+tags:
+- decision
+- investing
+- bitcoin
+agents:
+  buffett:
+    persona: warren_buffett
+    model: opus
+    role: 'Value lens: intrinsic value, margin of safety, downside.'
+  dalio:
+    persona: ray_dalio
+    model: opus
+    role: 'Macro lens: debt cycles, currency debasement, diversification.'
+  feynman:
+    persona: richard_feynman
+    model: opus
+    role: 'Evidence lens: separate narrative from data.'
+  andreessen:
+    persona: mark_andreessen
+    model: opus
+    role: 'Technology lens: adoption, network effects, upside.'
+  musk:
+    persona: elon_musk
+    model: opus
+    role: First-principles lens on money and long-term trends.
+  nadella:
+    persona: satya_nadella
+    model: opus
+    role: 'Institutional lens: enterprise adoption and trust.'
+  pichai:
+    persona: sundar_pichai
+    model: opus
+    role: 'Platform lens: regulation, platform risk, measured bets.'
+  jobs:
+    persona: steve_jobs
+    model: opus
+    role: 'Product lens: does Bitcoin work as something people use?'
+  conrad:
+    persona: parker_conrad
+    model: opus
+    role: 'Execution lens: sizing, custody, cash management.'
+  sinek:
+    persona: simon_sinek
+    model: opus
+    role: 'Purpose lens: the investor''s why, horizon and conviction.'
+  voss:
+    persona: chris_voss
+    model: opus
+    role: 'Psychology lens: sentiment, fear and FOMO.'
+  judge:
+    model: opus
+    role: Neutral judge. Decide buy-now, wait or dont-invest on the merits of the debate and name the strongest unrefuted argument.
+steps:
+- debate_judge:
+    for:
+    - andreessen
+    - musk
+    - dalio
+    - jobs
+    against:
+    - buffett
+    - feynman
+    - voss
+    - pichai
+    judge: judge
+    rounds: 2
+stop:
+  max_cost_usd: 10.0
