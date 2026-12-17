@@ -60,6 +60,15 @@ many long answers. The record's `cost_usd` is the real figure:
 
 `cost_complete: false` means some model had no price in the registry.
 
+## The decision frame
+
+Flows with framing agents add `frame` to the record: the eigenquestion, its 2x2, `current` and
+`target` quadrants (`tl`, `tr`, `bl`, `br`), `resolution_type` (`prioritize`, `sequence` or
+`forced_pick`), `cascade`, and when a gatekeeper ran, `scope` and `gates`. The record's frame is
+the latest one written, usually the chair's; earlier frames are on each contribution. A failed
+test in `gates` means the latest tested candidate failed it, which is worth reading before you
+act on the frame. `recommendation` still holds the final agent's one-line recommendation.
+
 ## Stop reasons
 
 | Stop reason | Meaning |

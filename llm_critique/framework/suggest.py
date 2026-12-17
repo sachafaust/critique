@@ -42,6 +42,10 @@ PATTERNS: List[Tuple[str, List[str], str]] = [
     ("council", ["explain", "how", "what", "why", "best", "compare", "recommend", "advice",
                  "opinion", "opinions", "council", "models", "true", "accurate"],
      "it's an open question where several models checking each other helps"),
+    ("framing", ["stuck", "circles", "framing", "frame", "eigenquestion", "underlying", "root",
+                 "align", "alignment", "priorities", "prioritize", "direction", "focus",
+                 "tension", "disagree", "really"],
+     "the decision seems stuck and needs the question underneath it found first"),
     ("intelligence", ["incident", "intel", "intelligence", "adversary", "target", "campaign",
                       "investigation", "f3ead", "signal"], "it's an intelligence or incident cycle"),
 ]
@@ -55,6 +59,10 @@ FLOW_PATTERNS = {
     "f3ead-cycle": ["intelligence", "adversarial"],
     "executive-risk-briefing": ["adversarial", "panel"],
     "council": ["council", "panel"],
+    "eigenquestion-explode": ["framing"],
+    "eigenquestion-stances": ["framing", "panel"],
+    "eigenquestion-gated": ["framing", "iterate"],
+    "eigenquestion-debate": ["framing", "debate"],
 }
 
 

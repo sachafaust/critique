@@ -16,6 +16,7 @@ Ready-to-run versions are in [`examples/flows/`](../../examples/flows/).
 | [Pre-mortem, then vote](#pre-mortem-then-vote) | Risks and signals, beating groupthink | 2 × panel + 1 | example |
 | [Sub-panels by lens](#sub-panels-by-lens) | Stopping a large faction from outvoting the rest | panel + lenses (+1) | example |
 | [Council with blind peer review](#council-with-blind-peer-review) | Picking the best of several answers | 2 × panel + 1 | `council` |
+| [Find the eigenquestion](#find-the-eigenquestion) | Stuck decisions where people answer different questions | 3 to 10 | `eigenquestion-*` (four) |
 | [Creator and critics](#creator-and-critics) | Improving a draft | rounds × (1 + critics) | `creator-critic` |
 | [Multi-framework + meta chair](#multi-framework-comparison-with-a-meta-chair) | High-stakes calls where method bias matters | sum + 1 | example |
 
@@ -205,6 +206,37 @@ The built-in `council` flow follows the pattern popularised by Andrej Karpathy's
 Three models from different vendors answer, each ranks all three answers blind, and a chair
 writes the final answer from the answers, reviews and ranking. Mixing vendors is what makes
 this pattern work.
+
+## Find the eigenquestion
+
+```
+ stuck decision ─▶ scope check ─▶ candidates ─▶ tests (first failure rejects) ─▶ 2x2 ─▶ resolution
+```
+
+Some decisions go round in circles because people are answering different questions. An
+eigenquestion is the one question whose answer settles most of the others, framed as two
+alternatives a reasonable person would defend: consistency vs comprehensiveness, delicious vs
+nutritious, commit vs adapt. The flows ask framing agents for a decision frame (`frame: true`),
+and the app draws it as a 2x2 with where things stand today, where the resolution heads, the
+resolution type and the tests the frame passed.
+
+Four built-in flows find one in different ways, so you can compare them on the same question:
+
+| Flow | How it works | Calls |
+| --- | --- | --- |
+| `eigenquestion-explode` | One framer checks scope, explodes the decision into questions, clusters them and picks the cluster that causes the others. A gatekeeper runs the tests; a chair resolves. | 3 |
+| `eigenquestion-stances` | Four framers look through different lenses at once (time horizon, fidelity vs scope, signal timing, standard of good), rank each other's candidates blind, and a chair resolves from the best-ranked. | 9 |
+| `eigenquestion-gated` | A framer proposes and two gatekeepers (the tradeoff, the cascade) score it; the framer starts again from the failing test until both reach 0.8, up to three rounds. | up to 10 |
+| `eigenquestion-debate` | A framer finds the poles, an advocate argues each for two rounds, and a chair picks the resolution type. | 6 |
+
+The tests a gatekeeper runs: the two poles are independent; each has someone who would defend
+it; all four quadrants are possible; answering it settles at least two named downstream
+decisions; it faces customers or the world, not internal process; the losing pole stops a real
+piece of work; it is still the decision that was asked about; and it is a cause, not an effect.
+Decisions with a deadline within days, one owner with a clear mandate, or that can be reversed
+within a week are out of scope: just decide.
+
+The frame proposes; the people who own the decision commit.
 
 ## Creator and critics
 

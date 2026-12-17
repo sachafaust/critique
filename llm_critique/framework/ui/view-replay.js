@@ -311,6 +311,7 @@
         body.append(el("p", { class: "error-text", text: item.error }));
       } else {
         body.append(messageBody(item, d.text));
+        if (d.frame && d.frame.question) body.append(DF.frameCard(d.frame, { compact: true }));
         fillOutcome(outcome, d);
       }
       renderCallTime(item);
@@ -484,6 +485,9 @@
         el("div", { class: "small" },
           r && r.decided_by ? el("div", {}, "Decided by ", el("strong", { text: r.decided_by })) : null,
           el("div", { class: "muted", text: (r ? r.stop_reason : d.stop_reason) === "completed" ? "Completed every step" : (r ? r.stop_reason : d.stop_reason) || "" }))));
+      if (r && r.frame && (r.frame.question || r.frame.scope)) {
+        node.append(DF.frameCard(r.frame, { title: "The question underneath" }));
+      }
       if (r && r.rationale) {
         node.append(el("details", { class: "rationale" }, el("summary", { text: "Rationale" }), DF.markdown(DF.stripStructured(r.rationale))));
       }
@@ -1019,7 +1023,11 @@
       let body;
       if (running) body = el("p", { class: "muted", text: "Thinking…" });
       else if (item.error) body = el("p", { class: "error-text", text: item.error });
-      else { body = messageBody(item, item.endData.text); fillOutcome(outcome, item.endData); }
+      else {
+        body = el("div", {}, messageBody(item, item.endData.text),
+          item.endData.frame && item.endData.frame.question ? DF.frameCard(item.endData.frame, { compact: true }) : null);
+        fillOutcome(outcome, item.endData);
+      }
       const ctx = d.context_from || [];
       const labels = d.labels || {};
       return el("div", { class: "stage-panel", style: DF.hueStyle(hueOf(item.agent)) },

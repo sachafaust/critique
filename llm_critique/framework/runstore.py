@@ -49,6 +49,7 @@ def _summary(data: Dict[str, Any]) -> Dict[str, Any]:
         "recommendation": record.get("recommendation"),
         "confidence": record.get("confidence"),
         "decided_by": record.get("decided_by"),
+        "eigenquestion": (record.get("frame") or {}).get("question"),
         "stop_reason": record.get("stop_reason"),
         "calls": record.get("calls", 0),
         "errors": record.get("errors", 0),

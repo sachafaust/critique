@@ -161,8 +161,29 @@ def _print_record(record) -> None:
         for i, entry in enumerate(record.peer_ranking.ranking, 1):
             avg = "unranked" if entry.average_rank is None else f"average rank {entry.average_rank:.2f}"
             print(f"  {i}. {entry.agent}: {avg}")
+    if record.frame and record.frame.question:
+        _print_frame(record.frame)
     if record.rationale:
         print("\nRationale:\n" + record.rationale)
+
+
+def _print_frame(frame) -> None:
+    print(f"Eigenquestion: {frame.question}")
+    q = frame.quadrants
+    if frame.x_axis and frame.y_axis and q:
+        mark = {k: (" (today)" if k == frame.current else "") for k in ("tl", "tr", "bl", "br")}
+        print(f"  {frame.y_axis[-1]} ↑   {q.get('tl', '')}{mark['tl']}  |  {q.get('tr', '')}{mark['tr']}")
+        print(f"  {frame.y_axis[0]} ↓   {q.get('bl', '')}{mark['bl']}  |  {q.get('br', '')}{mark['br']}")
+        print(f"  {frame.x_axis[0]} ← → {frame.x_axis[-1]}")
+    if frame.resolution:
+        kind = (frame.resolution_type or "").replace("_", " ")
+        print(f"  Resolution{' (' + kind + ')' if kind else ''}: {frame.resolution}")
+    if frame.cascade:
+        print("  Settles: " + "; ".join(frame.cascade))
+    if frame.gates:
+        failed = [name for name, ok in frame.gates.items() if not ok]
+        print(f"  Tests: {len(frame.gates) - len(failed)}/{len(frame.gates)} passed"
+              + (f" (failed: {', '.join(failed)})" if failed else ""))
 
 
 def _save_run(runs: RunStore, store: FlowStore, ref: str, question: str, result, source: str,

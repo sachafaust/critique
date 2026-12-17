@@ -37,6 +37,11 @@ Stop it with Ctrl-C. To pick up new runs or code changes, restart it: stop the p
   answer a tab away or all of them side by side. Play turn by turn or in real time at 1–8×, scrub
   the timeline (one lane per agent), or follow a run while it's still going. You can rate a
   decision and later mark it right or wrong.
+
+  When agents write a decision frame (the `eigenquestion-*` flows), each one is drawn as a 2x2
+  under its message: the eigenquestion, a name for each quadrant, ★ where things stand today, a
+  dashed "heading here" quadrant for the resolution, the resolution type, and the tests it passed
+  or failed. The decision card shows the final frame with the decisions it settles.
 - **Runs.** Every run on this machine, newest first, with search, a filter by flow, and a switch
   to hide rehearsals.
 - **Notebook.** Your decisions over time. Each question groups its runs, with a confidence chart,

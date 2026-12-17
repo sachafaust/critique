@@ -62,6 +62,7 @@
         role: (agent && agent.role) || "",
         temperature: agent && agent.temperature !== undefined ? agent.temperature : "",
         max_tokens: agent && agent.max_tokens !== undefined ? agent.max_tokens : "",
+        frame: Boolean(agent && agent.frame),
       };
     }
     return {
@@ -88,6 +89,7 @@
       if (agent.role) out.role = agent.role;
       if (agent.temperature !== "" && agent.temperature !== undefined && agent.temperature !== null) out.temperature = Number(agent.temperature);
       if (agent.max_tokens !== "" && agent.max_tokens !== undefined && agent.max_tokens !== null) out.max_tokens = Number(agent.max_tokens);
+      if (agent.frame) out.frame = true;
       agents[name] = out;
     }
     const raw = { id: flow.id, name: flow.name };

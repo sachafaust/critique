@@ -32,6 +32,7 @@ agents:
     role: "Find the weakest assumption and test it."
     temperature: 0.3            # optional; not sent to Anthropic models
     max_tokens: 2000            # optional
+    frame: false                # optional: true asks for a decision frame (see below)
   operator: {model: gpt, role: "Judge whether the team can execute this."}
   chair: {model: opus, role: "Break ties on the merits."}
 steps:
@@ -70,6 +71,21 @@ Notes:
   for red teams.
 - **Ending matters.** End on `vote`, `peer_review`, `synthesize`, or a `debate_judge`
   (its judge's ruling is the last answer). See [Concepts](concepts.md#decision-record).
+
+## Decision frames
+
+Set `frame: true` on an agent to ask it for a decision frame as well as its recommendation: the
+eigenquestion (the one question whose answer settles most of the others, written as two real
+alternatives, "A vs B"), a 2x2 with a short name for each quadrant, where things stand today,
+where the resolution heads, the resolution itself (prioritize one pole with a guardrail,
+sequence them, or force a pick with a clock) and the downstream decisions it settles. A
+gatekeeper can also report a scope check and the tests it ran. The exact lines are in the
+skill's [flow format reference](../../llm_critique/framework/skill/decision-flow/references/flow-format.md#decision-frames).
+
+The engine parses those lines into `frame` on each contribution and on the record, the CLI
+prints the 2x2, and the app draws it in the conversation, in Stages and on the decision card.
+Only agents with `frame: true` are asked for one; the others still see earlier frames in their
+context. The editor has an "Ask for a decision frame" box on each agent.
 
 ## Instructions
 

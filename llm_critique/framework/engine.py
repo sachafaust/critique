@@ -22,6 +22,8 @@ from .record import (
     Position,
     RunResult,
     VoteResult,
+    merge_frames,
+    parse_frame,
     parse_ranking,
     parse_structured,
     utc_now,
@@ -170,6 +172,7 @@ class RunContext:
             options=options,
             labels=labels,
             ranking=kind == "review",
+            frame=agent_spec.frame,
         )
         contribution = Contribution(
             agent=agent,
@@ -232,6 +235,7 @@ class RunContext:
                     "ranking": parse_ranking(completion.text, contribution.labels)
                     if kind == "review"
                     else [],
+                    "frame": parse_frame(completion.text),
                     **parsed,
                 }
             )
@@ -261,6 +265,7 @@ class RunContext:
                 vote=contribution.vote,
                 kind=contribution.kind,
                 ranking=contribution.ranking,
+                frame=contribution.frame.model_dump() if contribution.frame else None,
                 input_tokens=contribution.input_tokens,
                 output_tokens=contribution.output_tokens,
                 cost_usd=contribution.cost_usd,
@@ -313,6 +318,7 @@ def _build_record(ctx: RunContext, stop_reason: str, started_at: str, elapsed_ms
         finished_at=utc_now(),
         contributions=list(state.contributions),
         peer_ranking=state.peer_ranking,
+        frame=merge_frames(state.contributions),
     )
     if state.last_primitive == "vote" and state.vote is not None:
         vote = state.vote

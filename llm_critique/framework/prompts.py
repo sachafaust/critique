@@ -22,6 +22,19 @@ RANKING_CONTRACT = (
     "Response B > Response A > Response C>"
 )
 
+FRAME_CONTRACT = """Near the end of your answer, write your decision frame, each line on its own:
+EIGENQUESTION: <pole A> vs <pole B>: the one question whose answer settles most of the others
+AXIS_X: <left end> | <right end>
+AXIS_Y: <bottom end> | <top end>   (leave this line out if the frame is one spectrum, not a 2x2)
+QUADRANTS: <top left> | <top right> | <bottom left> | <bottom right>   (a short archetype name each)
+CURRENT: <top left, top right, bottom left or bottom right: where things stand today>
+TARGET: <the quadrant your resolution moves toward>
+RESOLUTION: <prioritize, sequence or forced pick>: <the proposal in one line>
+CASCADE: <a downstream decision this settles>; <another>
+If you checked scope or tested a candidate, add these too:
+SCOPE: <in or out>: <why>
+GATES: <test> pass, <test> fail, ... (one entry per test you ran)"""
+
 
 def system_prompt(persona: Optional[Persona], role: str) -> str:
     base = persona.system_prompt() if persona else DEFAULT_SYSTEM
@@ -38,11 +51,13 @@ def user_prompt(
     options: Optional[List[str]] = None,
     labels: Optional[Dict[str, str]] = None,
     ranking: bool = False,
+    frame: bool = False,
 ) -> str:
     """The user message for one call.
 
     With `labels` ({agent: "Response A"}), those agents' answers are shown under their label
-    only, so a reviewer can't tell who wrote which. `ranking` asks for a RANKING line.
+    only, so a reviewer can't tell who wrote which. `ranking` asks for a RANKING line, and
+    `frame` for a decision frame (an eigenquestion and its 2x2).
     """
     labels = labels or {}
     parts = [f"Question: {question}"]
@@ -67,7 +82,7 @@ def user_prompt(
         heading = "Responses to review" if labels else "Contributions so far"
         parts.append(heading + ":\n\n" + "\n\n".join(blocks))
     parts.append(f"Task: {instruction}")
-    contract = OUTPUT_CONTRACT
+    contract = (FRAME_CONTRACT + "\n\n" + OUTPUT_CONTRACT) if frame else OUTPUT_CONTRACT
     if options:
         parts.append("Options: " + " | ".join(options))
         contract += "\n" + VOTE_CONTRACT

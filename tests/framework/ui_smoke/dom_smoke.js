@@ -33,6 +33,9 @@ async function open() {
   return dom.window;
 }
 
+// The page's layout helpers (fromRaw/toRaw), whichever name they are exposed under.
+const DFw = (w) => w.DF.layout || w.DF;
+
 async function go(w, hash, wait) {
   w.location.hash = hash;
   await sleep(wait || 500);
@@ -178,6 +181,31 @@ function check(cond, msg) { if (!cond) errors.push("check failed: " + msg); else
   [...v.querySelectorAll(".seg-btn")].find((b) => b.textContent === "Conversation").click();
   await sleep(100);
   check(!v.querySelector(".conversation.is-hidden"), "back to the conversation");
+
+  // an eigenquestion flow draws its 2x2 in the bubbles, the stages and the decision
+  const eigen = flows.find((f) => f.id === "eigenquestion-gated");
+  check(eigen, "eigenquestion flows ship");
+  check(flows.filter((f) => /^eigenquestion-/.test(f.id)).length === 4, "four eigenquestion flows");
+  const er = await api("/api/run", { flow: eigen.raw, question: q, fake: true });
+  for (let i = 0; i < 80; i++) { await sleep(500); const s = await api(`/api/runs/${er.run_id}`); if (s.status !== "running") break; }
+  v = await go(w, `#/replay/${er.run_id}`, 1000);
+  const fc = v.querySelector(".final-card .frame-card");
+  check(fc, "the decision card draws the frame");
+  check(fc && fc.querySelectorAll(".frame-cell").length === 4, "the frame is a 2x2");
+  check(fc && fc.querySelector(".frame-cell.is-current .cell-tag.here"), "the 2x2 marks where things stand");
+  check(fc && fc.querySelector(".frame-cell.is-target"), "the 2x2 marks where the resolution heads");
+  check(fc && fc.querySelector(".frame-res .badge.res"), "the frame names the resolution type");
+  check(fc && fc.querySelectorAll(".gate.pass").length === 8, "the frame shows every test passed by the end");
+  check(fc && / vs /.test(fc.querySelector(".frame-q").textContent), "the frame names the eigenquestion");
+  check(v.querySelector(".bubble-row .frame-card.compact .gate.fail"), "a first-round gatekeeper shows the test it failed");
+  check(!/EIGENQUESTION:|QUADRANTS:/.test(v.querySelector(".conversation").textContent), "frame lines are drawn, not printed");
+  [...v.querySelectorAll(".seg-btn")].find((b) => b.textContent === "Stages").click();
+  await sleep(200);
+  check(v.querySelector(".stage-card .stage-panel .frame-card"), "stages show each agent's frame");
+  [...v.querySelectorAll(".seg-btn")].find((b) => b.textContent === "Conversation").click();
+  await sleep(100);
+  const eraw = DFw(w).toRaw(DFw(w).fromRaw(eigen.raw));
+  check(eraw.agents.framer.frame === true && !eraw.agents.chair.persona, "the editor keeps the frame setting");
 
   // the editor shows the flow's runs and paints the last one on the canvas
   v = await go(w, "#/flow/council", 1200);

@@ -16,6 +16,7 @@ agents:
     role: "Find the weakest assumption and test it."
     temperature: 0.3            # optional
     max_tokens: 2000            # optional
+    frame: true                 # optional: also write a decision frame (eigenquestion + 2x2)
   operator: {model: gpt, role: "Judge whether the team can execute this."}
   customer: {model: gemini-flash, role: "Speak for the customer."}
   chair: {model: opus, role: "Break ties on the merits."}
@@ -43,6 +44,28 @@ Every agent named in a step must be defined under `agents`. Steps run top to bot
 | `vote` | Agents vote on fixed options, with an optional tie-break agent. | `agents`, `options` (2 or more), `method` (majority or confidence_weighted), `tie_break` |
 | `peer_review` | Each agent reviews the latest answers of the others, shown as Response A, B, C so it can't tell who wrote which, and ranks them; the ranks are averaged. Later steps see each review with who was who. | `agents` (reviewers), `of` (whose answers; default the reviewers), `instruction`. Short form: `peer_review: [a, b, c]` |
 | `iterate_until` | Repeat nested steps until agents reach a threshold, or `max` times. | `do` (steps), `until` (`agents`, `field` confidence or score, `aggregate` mean or min, `gte`), `max` (1 to 10) |
+
+## Decision frames
+
+An agent with `frame: true` is also asked for a decision frame, in lines the engine reads:
+
+```
+EIGENQUESTION: Consistency vs Comprehensiveness
+AXIS_X: Uneven | Consistent
+AXIS_Y: Narrow | Comprehensive          (leave out for a one-dimensional frame)
+QUADRANTS: <top left> | <top right> | <bottom left> | <bottom right>
+CURRENT: top left                       (where things stand today)
+TARGET: top right                       (where the resolution heads)
+RESOLUTION: sequence: <one line>        (prioritize, sequence or forced pick)
+CASCADE: <downstream decision>; <another>
+SCOPE: in: <why>                        (optional: is this worth framing at all?)
+GATES: orthogonal pass, cascade fail    (optional: the tests a gatekeeper ran)
+```
+
+Each contribution gets a `frame`, and the record's `frame` is the latest one with an
+eigenquestion, plus the latest `GATES` and `SCOPE` if it had none. The app draws it as a 2x2.
+The built-in `eigenquestion-*` flows show four ways to find one. In host mode, write these
+lines in your answer like any other structured line.
 
 ## Good flows
 

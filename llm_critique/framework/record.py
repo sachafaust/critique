@@ -49,8 +49,33 @@ class Contribution(BaseModel):
     # reviewer's ranking of them, best first, as agent names.
     labels: Dict[str, str] = Field(default_factory=dict)
     ranking: List[str] = Field(default_factory=list)
+    # A decision frame (eigenquestion and 2x2), when the agent wrote FRAME lines.
+    frame: Optional[Frame] = None
     system_prompt: str = ""
     prompt: str = ""
+
+
+class Frame(BaseModel):
+    """A decision frame: the eigenquestion (the one question whose answer settles the others),
+    the 2x2 it draws, where things stand now and a proposed resolution.
+
+    Read from FRAME lines in an answer (see prompts.FRAME_CONTRACT). A gatekeeper can add the
+    tests it ran on the candidate (GATES) and a scope check (SCOPE).
+    """
+
+    question: Optional[str] = None  # "Consistency vs Comprehensiveness"
+    poles: List[str] = Field(default_factory=list)  # the two sides of the question
+    x_axis: List[str] = Field(default_factory=list)  # [left end, right end]
+    y_axis: List[str] = Field(default_factory=list)  # [bottom end, top end]; empty: 1-D frame
+    quadrants: Dict[str, str] = Field(default_factory=dict)  # tl, tr, bl, br -> archetype
+    current: Optional[str] = None  # tl | tr | bl | br: where things stand today
+    target: Optional[str] = None  # the quadrant the resolution moves toward
+    resolution_type: Optional[str] = None  # prioritize | sequence | forced_pick
+    resolution: Optional[str] = None
+    cascade: List[str] = Field(default_factory=list)  # downstream decisions it settles
+    scope: Optional[str] = None  # in | out
+    scope_reason: Optional[str] = None
+    gates: Dict[str, bool] = Field(default_factory=dict)  # test name -> passed
 
 
 class Event(BaseModel):
@@ -117,6 +142,8 @@ class DecisionRecord(BaseModel):
     dissent: List[Position] = Field(default_factory=list)
     vote: Optional[VoteResult] = None
     peer_ranking: Optional[PeerRanking] = None
+    # The latest decision frame any agent wrote, with the latest tests and scope check.
+    frame: Optional[Frame] = None
     stop_reason: str = "completed"
     # "engine": each agent was a real model call. "host": the agent running the skill played
     # every agent itself, so all positions come from one model.
@@ -195,3 +222,122 @@ def parse_ranking(text: str, labels: Dict[str, str]) -> List[str]:
         if agent and agent not in ranking:
             ranking.append(agent)
     return ranking
+
+
+# ── decision frames ──────────────────────────────────────────────────────────────
+
+_CORNERS = {
+    "tl": ("top left", "top-left", "upper left", "tl"),
+    "tr": ("top right", "top-right", "upper right", "tr"),
+    "bl": ("bottom left", "bottom-left", "lower left", "bl"),
+    "br": ("bottom right", "bottom-right", "lower right", "br"),
+}
+_CORNER_ORDER = ("tl", "tr", "bl", "br")
+_RESOLUTIONS = (
+    ("forced_pick", ("forced", "pick", "clock", "choose")),
+    ("sequence", ("sequence", "first", "then", "phase")),
+    ("prioritize", ("prioriti", "guardrail", "lead", "favour", "favor")),
+)
+
+
+def _split(value: str, sep: str = "|") -> List[str]:
+    return [part.strip() for part in value.split(sep) if part.strip()]
+
+
+def _corner(value: Optional[str], quadrants: Dict[str, str]) -> Optional[str]:
+    if not value:
+        return None
+    low = value.strip().lower()
+    for key, names in _CORNERS.items():
+        if any(low.startswith(name) for name in names):
+            return key
+    for key, label in quadrants.items():
+        if label and (low == label.lower() or label.lower() in low):
+            return key
+    return None
+
+
+def parse_frame(text: str) -> Optional[Frame]:
+    """Pull a decision frame out of an answer, or None when it has no frame lines.
+
+    EIGENQUESTION: A vs B           the question, as its two poles
+    AXIS_X: <left> | <right>        the 2x2's axes; leave AXIS_Y out for a 1-D frame
+    AXIS_Y: <bottom> | <top>
+    QUADRANTS: <top left> | <top right> | <bottom left> | <bottom right>
+    CURRENT: top left               where things stand today (or a quadrant's label)
+    TARGET: top right               where the resolution heads
+    RESOLUTION: sequence: <one line>   prioritize, sequence or forced pick
+    CASCADE: <decision>; <decision>
+    SCOPE: in | out: <reason>
+    GATES: orthogonal pass, real tradeoff fail, ...
+    """
+    question = _find("EIGENQUESTION", text)
+    scope_raw = _find("SCOPE", text)
+    gates_raw = _find("GATES", text)
+    if not (question or scope_raw or gates_raw):
+        return None
+    frame = Frame()
+    if question:
+        frame.question = question
+        poles = re.split(r"\s+(?:vs\.?|versus)\s+", question, maxsplit=1, flags=re.IGNORECASE)
+        frame.poles = [p.strip(" .\"'") for p in poles if p.strip(" .\"'")][:2]
+    x_axis = _find("AXIS_X", text)
+    y_axis = _find("AXIS_Y", text)
+    if x_axis:
+        frame.x_axis = _split(x_axis)[:2]
+    if y_axis:
+        frame.y_axis = _split(y_axis)[:2]
+    quadrants = _find("QUADRANTS", text)
+    if quadrants:
+        labels = _split(quadrants)
+        frame.quadrants = {key: label for key, label in zip(_CORNER_ORDER, labels)}
+    frame.current = _corner(_find("CURRENT", text), frame.quadrants)
+    frame.target = _corner(_find("TARGET", text), frame.quadrants)
+    resolution = _find("RESOLUTION", text)
+    if resolution:
+        head, _, rest = resolution.partition(":")
+        low = head.lower()
+        kind = next((name for name, words in _RESOLUTIONS if any(w in low for w in words)), None)
+        if kind and rest.strip():
+            frame.resolution_type, frame.resolution = kind, rest.strip()
+        else:
+            frame.resolution = resolution
+            low = resolution.lower()
+            frame.resolution_type = next(
+                (name for name, words in _RESOLUTIONS if any(w in low for w in words)), None)
+    cascade = _find("CASCADE", text)
+    if cascade:
+        frame.cascade = _split(cascade, ";")[:8]
+    if scope_raw:
+        head, _, reason = scope_raw.partition(":")
+        word = head.strip().lower().split()[0] if head.strip() else ""
+        frame.scope = "out" if word.startswith("out") else "in" if word.startswith("in") else None
+        frame.scope_reason = reason.strip() or None
+    if gates_raw:
+        for item in _split(gates_raw, ","):
+            match = re.match(r"(.+?)[\s:=-]+(pass(?:es|ed)?|fail(?:s|ed)?|yes|no|ok|✓|✗)\s*$",
+                             item, re.IGNORECASE)
+            if match:
+                verdict = match.group(2).lower()
+                frame.gates[match.group(1).strip()] = verdict[0] in ("p", "y", "o", "✓")
+    return frame
+
+
+def merge_frames(contributions: List[Contribution]) -> Optional[Frame]:
+    """The record's frame: the latest frame with a question, plus the latest tests and scope
+    check if that frame didn't carry its own."""
+    ok = [c for c in contributions if c.status == "ok" and c.frame is not None]
+    framed = [c for c in ok if c.frame.question]
+    if not framed and not ok:
+        return None
+    base = (framed[-1].frame if framed else ok[-1].frame).model_copy(deep=True)
+    if not base.gates:
+        with_gates = [c for c in ok if c.frame.gates]
+        if with_gates:
+            base.gates = dict(with_gates[-1].frame.gates)
+    if not base.scope:
+        with_scope = [c for c in ok if c.frame.scope]
+        if with_scope:
+            base.scope = with_scope[-1].frame.scope
+            base.scope_reason = with_scope[-1].frame.scope_reason
+    return base

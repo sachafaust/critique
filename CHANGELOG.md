@@ -2,6 +2,24 @@
 
 All notable changes to this project. Dates are when the change landed on its branch.
 
+## Unreleased: eigenquestion flows and decision frames (2026-12-17)
+
+### Added
+- **Decision frames.** An agent with `frame: true` also writes an eigenquestion, a 2x2, where
+  things stand, where the resolution heads, a resolution type and the decisions it settles, plus
+  an optional scope check and test results. The engine parses these into `frame` on each
+  contribution and on the decision record (`parse_frame`, `merge_frames`); host mode gets them
+  from the same lines.
+- **Four eigenquestion flows**, each a different way to find the question underneath a stuck
+  decision: `eigenquestion-explode` (explode, cluster, pick upstream), `eigenquestion-stances`
+  (four lenses ranked blind), `eigenquestion-gated` (propose until two gatekeepers pass it) and
+  `eigenquestion-debate` (frame, then argue the poles).
+- The app draws frames as a 2x2 card in the conversation, in Stages and on the decision card;
+  Ask cards show the question underneath; the editor has an "Ask for a decision frame" box.
+- The CLI prints the 2x2; `suggest` recognises stuck, going-in-circles decisions; run summaries
+  carry `eigenquestion`.
+- The offline fake model writes frames, so rehearsals draw a real 2x2.
+
 ## Unreleased: documentation overhaul and Claude 5.5 models (2026-12-08)
 
 ### Changed

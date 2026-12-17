@@ -197,7 +197,7 @@ DF.avatar = function avatar(name, hue, size) {
 };
 
 // ── markdown-lite: paragraphs, bullets, numbered lists, headings, bold, code ──
-const STRUCTURED = /^[\s>*_#-]*(RECOMMENDATION|CONFIDENCE|SCORE|VOTE)[\s*_]*:/i;
+const STRUCTURED = /^[\s>*_#-]*(RECOMMENDATION|CONFIDENCE|SCORE|VOTE|EIGENQUESTION|AXIS_X|AXIS_Y|QUADRANTS|CURRENT|TARGET|RESOLUTION|CASCADE|SCOPE|GATES)[\s*_]*:/i;
 
 DF.stripStructured = (text) =>
   (text || "")
@@ -305,6 +305,72 @@ DF.button = (label, onClick, cls, extra) =>
   el("button", Object.assign({ type: "button", class: "btn " + (cls || ""), onClick }, extra || {}), label);
 
 DF.badge = (text, cls) => el("span", { class: "badge " + (cls || ""), text });
+
+// ── decision frame: the eigenquestion, its 2x2, the resolution and the tests ──
+const RESOLUTION_NAMES = { prioritize: "Prioritize with a guardrail", sequence: "Sequence", forced_pick: "Forced pick, with a clock" };
+const CORNER_NAMES = { tl: "top left", tr: "top right", bl: "bottom left", br: "bottom right" };
+DF.resolutionName = (kind) => RESOLUTION_NAMES[kind] || (kind ? String(kind).replace(/_/g, " ") : "");
+
+// frame: the record's or a contribution's frame. opts.compact for a chat bubble.
+DF.frameCard = function frameCard(frame, opts) {
+  opts = opts || {};
+  if (!frame) return null;
+  const card = el("div", { class: "frame-card" + (opts.compact ? " compact" : "") });
+  const poles = frame.poles || [];
+  const head = el("div", { class: "frame-head" },
+    el("span", { class: "frame-eyebrow", text: opts.title || "Eigenquestion" }),
+    frame.question
+      ? el("strong", { class: "frame-q" },
+          poles.length === 2 ? [el("span", { class: "pole pole-a", text: poles[0] }), el("span", { class: "frame-vs", text: " vs " }), el("span", { class: "pole pole-b", text: poles[1] })] : frame.question)
+      : el("strong", { class: "frame-q muted", text: "No eigenquestion yet" }),
+    frame.scope ? DF.badge(frame.scope === "out" ? "out of scope" : "in scope", frame.scope === "out" ? "warn" : "muted") : null);
+  card.append(head);
+  if (frame.scope === "out" && frame.scope_reason) card.append(el("p", { class: "small frame-scope", text: frame.scope_reason }));
+
+  const quads = frame.quadrants || {};
+  const x = frame.x_axis || [];
+  const y = frame.y_axis || [];
+  if (Object.keys(quads).length && x.length && y.length) {
+    const cell = (key) => {
+      const here = frame.current === key;
+      const goal = frame.target === key && !here;
+      return el("div", {
+        class: "frame-cell q-" + key + (here ? " is-current" : "") + (goal ? " is-target" : ""),
+        role: "cell", "aria-label": `${CORNER_NAMES[key]}: ${quads[key] || "unnamed"}${here ? ", where things stand today" : ""}${goal ? ", where the resolution heads" : ""}`,
+      },
+        el("span", { class: "cell-label", text: quads[key] || "–" }),
+        here ? el("span", { class: "cell-tag here", text: "★ Today" }) : null,
+        goal ? el("span", { class: "cell-tag goal", text: "→ Heading here" }) : null);
+    };
+    card.append(el("div", { class: "frame-plot" },
+      el("div", { class: "frame-y", "aria-hidden": "true" }, el("span", { text: "↑ " + (y[1] || "") }), el("span", { text: y[0] || "" })),
+      el("div", { class: "frame-grid", role: "table", "aria-label": `2 by 2: ${x[0]} to ${x[1]} across, ${y[0]} to ${y[1]} up` },
+        el("div", { role: "row", class: "frame-row" }, cell("tl"), cell("tr")),
+        el("div", { role: "row", class: "frame-row" }, cell("bl"), cell("br"))),
+      el("div", { class: "frame-x", "aria-hidden": "true" }, el("span", { text: x[0] || "" }), el("span", { text: (x[1] || "") + " →" }))));
+  } else if (x.length || poles.length === 2) {
+    const ends = x.length === 2 ? x : poles;
+    card.append(el("div", { class: "frame-line" },
+      el("span", { class: "small", text: ends[0] }), el("span", { class: "frame-track", "aria-hidden": "true" }), el("span", { class: "small", text: ends[1] })));
+  }
+  if (frame.resolution) {
+    card.append(el("div", { class: "frame-res" },
+      frame.resolution_type ? el("span", { class: "badge res", text: DF.resolutionName(frame.resolution_type) }) : null,
+      el("span", { text: frame.resolution })));
+  }
+  if (!opts.compact && (frame.cascade || []).length) {
+    card.append(el("div", { class: "frame-cascade small" }, el("span", { class: "muted", text: "Settles: " }),
+      ...frame.cascade.map((c) => el("span", { class: "cascade-chip", text: c }))));
+  }
+  const gates = Object.entries(frame.gates || {});
+  if (gates.length) {
+    const failed = gates.filter(([, ok]) => !ok).length;
+    card.append(el("div", { class: "frame-gates small", title: failed ? `${failed} test${failed > 1 ? "s" : ""} failed` : "Every test passed" },
+      el("span", { class: "muted", text: `Tests ${gates.length - failed}/${gates.length}: ` }),
+      ...gates.map(([name, ok]) => el("span", { class: "gate " + (ok ? "pass" : "fail"), text: (ok ? "✓ " : "✗ ") + name }))));
+  }
+  return card;
+};
 
 DF.confidenceRing = function confidenceRing(value, size) {
   const s = size || 56;

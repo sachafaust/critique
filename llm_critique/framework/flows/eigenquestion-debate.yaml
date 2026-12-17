@@ -1,0 +1,36 @@
+id: eigenquestion-debate
+name: "Eigenquestion: frame, then argue the poles"
+description: >
+  A framer finds the eigenquestion and its two poles. Then two advocates argue for each pole for
+  two rounds, so each side has a real defender, and a chair picks a resolution: prioritize one
+  pole with a guardrail, sequence them, or force a pick with a clock on it.
+use_when: "You already sense the tradeoff and want both sides argued properly before choosing how to resolve it."
+tags: [decision, framing, eigenquestion, adversarial]
+agents:
+  framer:
+    model: sonnet
+    frame: true
+    role: >
+      Framer. Find the one question whose answer settles most of the others, as two real
+      alternatives, "A vs B", and draw its 2x2. Say which pole each side of the debate should
+      defend.
+  advocate_a:
+    model: sonnet
+    role: Advocate for the first pole of the framer's eigenquestion. Make the strongest honest case for it and say what it would make the team stop doing.
+  advocate_b:
+    model: gpt
+    role: Advocate for the second pole of the framer's eigenquestion. Make the strongest honest case for it and say what it would make the team stop doing.
+  chair:
+    model: opus
+    frame: true
+    role: >
+      Chair. Decide how to resolve the eigenquestion after hearing both advocates: prioritize one
+      pole with a guardrail on the other, sequence them, or force a pick with a clock. Restate the
+      frame with where things stand today and the downstream decisions it settles. You propose;
+      the people who own the decision commit.
+steps:
+  - single:
+      agent: framer
+      instruction: Frame the decision as its eigenquestion and draw the 2x2.
+  - debate_judge: {for: [advocate_a], against: [advocate_b], judge: chair, rounds: 2}
+stop: {max_cost_usd: 1.2}

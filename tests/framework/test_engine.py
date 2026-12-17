@@ -304,3 +304,84 @@ def test_council_runs_offline_with_a_peer_ranking():
     assert record.stop_reason == "completed"
     assert record.peer_ranking and len(record.peer_ranking.ranking) == 3
     assert record.decided_by == "chair"
+
+
+# ── decision frames (eigenquestion) ──────────────────────────────────────────
+
+FRAME_TEXT = """Here is the frame.
+
+**EIGENQUESTION:** Consistency vs Comprehensiveness
+AXIS_X: Uneven | Consistent
+AXIS_Y: Narrow | Comprehensive
+QUADRANTS: Sprawling catalogue | Trusted reference | Side project | Sharp niche
+CURRENT: Sprawling catalogue
+TARGET: top right
+RESOLUTION: Sequence: consistency for two quarters, then breadth
+CASCADE: what to fund first; what to stop doing
+SCOPE: in: several owners, hard to reverse
+GATES: orthogonal pass, real tradeoff pass, cascade fail
+RECOMMENDATION: Consistency first
+CONFIDENCE: 0.7"""
+
+
+def test_parse_frame_reads_every_line():
+    from llm_critique.framework.record import parse_frame
+
+    frame = parse_frame(FRAME_TEXT)
+    assert frame.question == "Consistency vs Comprehensiveness"
+    assert frame.poles == ["Consistency", "Comprehensiveness"]
+    assert frame.x_axis == ["Uneven", "Consistent"] and frame.y_axis == ["Narrow", "Comprehensive"]
+    assert frame.quadrants["tr"] == "Trusted reference"
+    assert frame.current == "tl"  # matched by the quadrant's label
+    assert frame.target == "tr"
+    assert frame.resolution_type == "sequence"
+    assert frame.resolution == "consistency for two quarters, then breadth"
+    assert frame.cascade == ["what to fund first", "what to stop doing"]
+    assert frame.scope == "in" and frame.scope_reason == "several owners, hard to reverse"
+    assert frame.gates == {"orthogonal": True, "real tradeoff": True, "cascade": False}
+    assert parse_frame("RECOMMENDATION: go\nCONFIDENCE: 0.6") is None
+
+
+def test_parse_frame_one_dimensional_and_forced_pick():
+    from llm_critique.framework.record import parse_frame
+
+    frame = parse_frame("EIGENQUESTION: Commit versus Adapt\nRESOLUTION: forced pick: Commit, review in 90 days")
+    assert frame.poles == ["Commit", "Adapt"] and not frame.y_axis
+    assert frame.resolution_type == "forced_pick"
+
+
+def test_frame_contract_only_for_agents_that_ask_for_it():
+    from llm_critique.framework.prompts import FRAME_CONTRACT, user_prompt
+    from llm_critique.framework.providers import FRAME_ASK
+
+    assert FRAME_ASK in FRAME_CONTRACT
+    assert FRAME_ASK in user_prompt("q", [], "do it", frame=True)
+    assert "EIGENQUESTION" not in user_prompt("q", [], "do it")
+
+
+EIGEN_FLOWS = ["eigenquestion-explode", "eigenquestion-stances", "eigenquestion-gated",
+               "eigenquestion-debate"]
+
+
+@pytest.mark.parametrize("flow_id", EIGEN_FLOWS)
+def test_eigenquestion_flows_end_with_a_2x2(flow_id):
+    raw, _ = FlowStore().load_raw(flow_id)
+    loaded = validate_flow(raw, registry(), PERSONAS).flow
+    record = run(loaded, FakeProvider(), model_override="fake").record
+    frame = record.frame
+    assert frame and frame.question and " vs " in frame.question
+    assert len(frame.quadrants) == 4 and frame.current in frame.quadrants
+    assert frame.resolution_type in ("prioritize", "sequence", "forced_pick")
+    assert record.decided_by == "chair"
+    # Only agents asked for a frame write one, even when earlier frames are in their context.
+    framed = {c.agent for c in record.contributions if c.frame}
+    assert framed == {name for name, a in loaded.spec.agents.items() if a.frame}
+
+
+def test_gated_eigenquestion_loop_passes_every_test_by_the_end():
+    raw, _ = FlowStore().load_raw("eigenquestion-gated")
+    record = run(validate_flow(raw, registry(), PERSONAS).flow, FakeProvider(), model_override="fake").record
+    first_round = [c for c in record.contributions if c.agent.startswith("gate_") and c.iteration == 1]
+    assert any(not all(c.frame.gates.values()) for c in first_round)
+    assert record.frame.gates and all(record.frame.gates.values())
+    assert "loop" in record.stop_reason

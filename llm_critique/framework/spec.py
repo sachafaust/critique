@@ -30,6 +30,8 @@ class AgentSpec(BaseModel):
     role: str = ""
     temperature: Optional[float] = Field(default=None, ge=0, le=2)
     max_tokens: Optional[int] = Field(default=None, ge=1, le=64000)
+    # Ask this agent for a decision frame too: the eigenquestion, its 2x2 and a resolution.
+    frame: bool = False
 
 
 class StopSpec(BaseModel):

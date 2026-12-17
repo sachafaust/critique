@@ -351,7 +351,7 @@
       let i = Object.keys(S.flow.agents).length + 1;
       while (S.flow.agents["agent" + i]) i += 1;
       const ready = DF.state.meta.models.find((m) => m.available && m.provider !== "fake");
-      S.flow.agents["agent" + i] = { persona: "", model: ready ? ready.alias : "sonnet", role: "", temperature: "", max_tokens: "" };
+      S.flow.agents["agent" + i] = { persona: "", model: ready ? ready.alias : "sonnet", role: "", temperature: "", max_tokens: "", frame: false };
       S.selected = "agent:agent" + i;
       touch(true);
     }
@@ -456,6 +456,10 @@
         el("div", { class: "row2" },
           field("Temperature", el("input", { type: "number", min: "0", max: "2", step: "0.1", value: agent.temperature, placeholder: "default", onInput: (e) => { agent.temperature = e.target.value; touch(false); } })),
           field("Max tokens", el("input", { type: "number", min: "1", step: "100", value: agent.max_tokens, placeholder: "default", onInput: (e) => { agent.max_tokens = e.target.value; touch(false); } }))),
+        el("label", { class: "check-row" },
+          el("input", { type: "checkbox", checked: Boolean(agent.frame), onChange: (e) => { agent.frame = e.target.checked; touch(true); } }),
+          el("span", {}, el("strong", { text: "Ask for a decision frame" }),
+            el("span", { class: "small muted", text: " The agent also writes the eigenquestion, a 2x2, where things stand and a resolution. Replays draw it." }))),
         el("div", { class: "insp-actions" }, DF.button("Delete agent", () => deleteAgent(name), "danger small")));
     }
 

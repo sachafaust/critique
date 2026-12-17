@@ -11,11 +11,15 @@ import json
 import os
 import re
 import tempfile
-from typing import Dict, List, Optional, Protocol
+from typing import Any, Dict, List, Optional, Protocol
 
 from pydantic import BaseModel
 
 from .models import ModelSpec, cli_path
+
+# The start of the frame contract (prompts.FRAME_CONTRACT): the fake model writes a frame
+# only when the agent was asked for one, not when a frame merely shows up in its context.
+FRAME_ASK = "EIGENQUESTION: <pole A> vs <pole B>"
 
 
 class Completion(BaseModel):
@@ -166,6 +170,61 @@ class FakeProvider:
         "The team can absorb this if scope is cut to the core case.",
     )
 
+    # Offline decision frames, so rehearsals of eigenquestion flows draw a real 2x2.
+    # (pole A, pole B, x axis, y axis, quadrants tl tr bl br, where things stand)
+    FRAMES = (
+        ("Consistency", "Comprehensiveness", ("Uneven", "Consistent"), ("Narrow", "Comprehensive"),
+         ("Sprawling catalogue", "Trusted reference", "Side project", "Sharp niche"), "top left"),
+        ("Speed of learning", "Polish of the first release", ("Slow to learn", "Fast to learn"),
+         ("Rough", "Polished"), ("Polished guess", "Rare unicorn", "Stalled", "Fast learner"),
+         "top left"),
+        ("Commit", "Adapt", ("Hedged", "Committed"), ("Fixed plan", "Adaptive"),
+         ("Drifting", "Committed explorer", "Stuck", "Locked in"), "bottom left"),
+        ("Coherence", "Creative freedom", ("Fragmented", "Coherent"), ("Directed", "Free"),
+         ("Many voices", "Studio", "Bureaucracy", "Single vision"), "top left"),
+    )
+    GATES = ("orthogonal", "real tradeoff", "not degenerate", "cascade", "outward-facing",
+             "forcing function", "same decision", "cause not effect")
+
+    def _frame(self, prompt: str, identity: int, digest: int, iteration: int,
+               role: str) -> Dict[str, Any]:
+        # Agree with the frame most of the earlier answers in context used, if any.
+        seen = re.findall(r"^EIGENQUESTION:\s*([^<\n]+?)\s*$", prompt, re.MULTILINE)
+        index = identity % len(self.FRAMES)
+        counts = [sum(1 for q in seen if q.startswith(f[0] + " vs")) for f in self.FRAMES]
+        if max(counts):
+            index = counts.index(max(counts))
+        a, b, x_axis, y_axis, quads, current = self.FRAMES[index]
+        kind = ("prioritize", "sequence", "forced pick")[(identity // 5) % 3]
+        proposal = {
+            "prioritize": f"Lead with {a}, with a guardrail so {b} doesn't slip below today's level",
+            "sequence": f"{a} first for two quarters, then shift toward {b}",
+            "forced pick": f"Pick {a} now and revisit in 90 days with real usage data",
+        }[kind]
+        row = current.split()[0]
+        target = {"prioritize": f"{row} right", "sequence": "top right",
+                  "forced pick": "bottom right"}[kind]
+        # Gatekeepers report tests; the first round of a loop fails one, later rounds pass.
+        in_loop = re.search(r"^Iteration:", prompt, re.MULTILINE) is not None
+        failing = {self.GATES[digest % len(self.GATES)]} if in_loop and iteration == 1 else set()
+        gates = ", ".join(f"{g} {'fail' if g in failing else 'pass'}" for g in self.GATES)
+        lines = [
+            f"EIGENQUESTION: {a} vs {b}",
+            f"AXIS_X: {x_axis[0]} | {x_axis[1]}",
+            f"AXIS_Y: {y_axis[0]} | {y_axis[1]}",
+            "QUADRANTS: " + " | ".join(quads),
+            f"CURRENT: {current}",
+            f"TARGET: {target}",
+            f"RESOLUTION: {kind}: {proposal}",
+            "CASCADE: what to fund first; what to stop doing; who owns the follow-up calls",
+        ]
+        if "check scope" in role:
+            lines.append("SCOPE: in: no hard deadline, several owners, hard to reverse")
+        if "gatekeeper" in role:
+            lines.append(f"GATES: {gates}")
+        return {"question": f"{a} vs {b}", "lines": lines,
+                "recommendation": proposal}
+
     def __init__(self, latency: float = 0.0) -> None:
         # Seconds of simulated thinking per call (varies per call), so rehearsals in the
         # UI animate like a real run. Zero by default: tests and the CLI stay instant.
@@ -209,6 +268,12 @@ class FakeProvider:
         ]
         if options:
             lines.append(f"VOTE: {position}")
+        if FRAME_ASK in prompt:
+            frame = self._frame(prompt, identity, digest, iteration, role.lower())
+            position = frame["recommendation"]
+            lines[1] = f"Iteration {iteration}: the question underneath is {frame['question']}."
+            lines[6] = f"RECOMMENDATION: {position}"
+            lines[6:6] = frame["lines"] + [""]
         if "RANKING:" in prompt:
             # Peer review: rank the anonymous responses in an order that varies by reviewer.
             letters = sorted(set(re.findall(r"^### Response ([A-Z])$", prompt, re.MULTILINE)))

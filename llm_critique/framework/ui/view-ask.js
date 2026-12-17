@@ -266,6 +266,7 @@
         el("div", { class: "recent-a" },
           el("span", { class: "recent-a-label", text: "Answer" }),
           el("p", { class: "recent-a-text", text: answer })),
+        r.eigenquestion ? el("p", { class: "recent-eq small" }, el("span", { class: "muted", text: "The question underneath: " }), el("strong", { text: r.eigenquestion })) : null,
         el("div", { class: "recent-meta small muted" },
           r.confidence !== null && r.confidence !== undefined ? el("span", { class: "conf", title: "Confidence" }, DF.bar(r.confidence), el("span", { text: DF.pct(r.confidence) })) : null,
           el("span", { text: r.flow_name || r.flow_id || "flow" }),
