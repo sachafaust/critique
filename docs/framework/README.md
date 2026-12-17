@@ -14,7 +14,9 @@ cost.
 ```
 
 You can run a flow from the command line (`critique-flow`), from a browser app
-(`critique-flow ui`), or by asking Claude Code or Codex through the `decision-flow` skill.
+(`critique-flow ui`), or by asking Claude Code, Codex, pi or opencode through the `decision-flow`
+skill. Every run is saved with the session that made it, can be accepted, reviewed and audited,
+exported as an OpenTelemetry trace, and backed up.
 
 ## Start here
 
@@ -28,7 +30,8 @@ You can run a flow from the command line (`critique-flow`), from a browser app
 | Use your Claude Code / Codex login, API keys, or a new model | [Models, logins and keys](models-and-accounts.md) |
 | Look up a command or flag | [CLI reference](cli-reference.md) |
 | Use the browser app and replay runs | [The app](app.md) |
-| Drive it from Claude Code or Codex | [The decision-flow skill](skill.md) |
+| Drive it from Claude Code, Codex, pi or opencode | [The decision-flow skill](skill.md) |
+| Review decisions by session, audit them, send traces, back up | [Sessions, audit, telemetry and backups](audit-and-telemetry.md) |
 | Fix something that went wrong | [Troubleshooting](troubleshooting.md) |
 | Change the engine, add a primitive, run the tests | [Development](development.md) |
 

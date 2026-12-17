@@ -26,8 +26,8 @@ from .models import ModelRegistry
 from .personas import PersonaLibrary
 from .primitives import REGISTRY
 from .providers import FakeProvider, default_providers
-from .record import Event
-from .runstore import RUN_ID_PATTERN, RunStore
+from .record import Event, utc_now
+from .runstore import RUN_ID_PATTERN, RunStore, _decision_view
 from .spec import (
     FLOW_ID_PATTERN,
     FlowStore,
@@ -39,6 +39,7 @@ from .spec import (
 from .suggest import draft_flow_sync, pick_draft_model, suggest_flows
 
 UI_DIR = Path(__file__).parent / "ui"
+APP_ACTOR = {"via": "app"}
 UI_SCRIPTS = (
     "util.js",
     "layout.js",
@@ -49,6 +50,7 @@ UI_SCRIPTS = (
     "view-replay.js",
     "view-notebook.js",
     "view-runs.js",
+    "view-sessions.js",
     "app.js",
 )
 UI_FILES = {
@@ -184,6 +186,28 @@ def make_handler(
     runs = runs or RunStore()
     providers = providers or default_providers()
 
+    def app_session() -> Dict[str, Any]:
+        """Runs started in the app group by day, as one session each."""
+        import getpass
+
+        try:
+            user = getpass.getuser()
+        except Exception:
+            user = None
+        day = utc_now()[:10]
+        return {"harness": "app", "session_id": f"app-{day}", "label": f"Critique app, {day}",
+                "detected_by": "app", "actor": user}
+
+    def _auto_otel(run_id: str) -> None:
+        from . import otel
+
+        if not otel.auto_export_target():
+            return
+        try:
+            otel.auto_export(runs.get(run_id), registry)
+        except Exception:  # telemetry must never break a run
+            pass
+
     class Handler(BaseHTTPRequestHandler):
         server_version = "critique-flow"
 
@@ -206,9 +230,12 @@ def make_handler(
             parsed = urlparse(origin)
             return parsed.netloc.lower() == (self.headers.get("Host") or "").lower()
 
-        def _send(self, status: int, body: bytes, content_type: str) -> None:
+        def _send(self, status: int, body: bytes, content_type: str,
+                  extra: Optional[Dict[str, str]] = None) -> None:
             self.send_response(status)
             self.send_header("Content-Type", content_type)
+            for key, value in (extra or {}).items():
+                self.send_header(key, value)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Cache-Control", "no-store")
@@ -300,6 +327,53 @@ def make_handler(
                 return self._json(HTTPStatus.OK, {"runs": runs.list(flow_id=flow_id)})
             if path == "/api/decisions":
                 return self._json(HTTPStatus.OK, {"decisions": runs.decisions()})
+            if path == "/api/sessions":
+                return self._json(HTTPStatus.OK, {"sessions": runs.sessions(),
+                                                  "due": runs.due_for_review()})
+            if path == "/api/audit":
+                query = self._query()
+                run_id = query.get("run")
+                if run_id and not RUN_ID_PATTERN.match(run_id):
+                    return self._json(HTTPStatus.BAD_REQUEST, {"error": "bad run id"})
+                limit = max(1, min(int(query.get("n") or 200), 5000))
+                entries = (list(runs.audit.entries(run_id))[-limit:] if run_id
+                           else runs.audit.tail(limit))
+                return self._json(HTTPStatus.OK, {"entries": entries})
+            if path == "/api/audit/verify":
+                report = runs.audit.verify()
+                changed, unhashed, checked = [], 0, 0
+                for summary in runs.list(limit=10_000_000):
+                    verdict = runs.verify_record(summary["run_id"])
+                    checked += 1
+                    if verdict is None:
+                        unhashed += 1
+                    elif not verdict:
+                        changed.append(summary["run_id"])
+                report["records"] = {"checked": checked, "changed": changed,
+                                     "unhashed": unhashed}
+                return self._json(HTTPStatus.OK, report)
+            if path == "/api/export":
+                from .backup import build_zip
+
+                query = self._query()
+                body = build_zip(runs, store.user_dir,
+                                 include_rehearsals=query.get("rehearsals") != "0")
+                runs.audit.append("export.created", None, "backup downloaded from the app",
+                                  actor=APP_ACTOR, data={"bytes": len(body)})
+                name = f"critique-backup-{utc_now()[:10]}.zip"
+                return self._send(HTTPStatus.OK, body, "application/zip",
+                                  {"Content-Disposition": f'attachment; filename="{name}"'})
+            if path.startswith("/api/runs/") and path.endswith("/otel") and path.count("/") == 4:
+                from .otel import to_otlp
+
+                run_id = path.split("/")[3]
+                if not RUN_ID_PATTERN.match(run_id) or not runs.exists(run_id):
+                    return self._json(HTTPStatus.NOT_FOUND, {"error": "unknown run"})
+                payload = to_otlp([runs.get(run_id)], registry,
+                                  content=self._query().get("content") == "1" or None)
+                return self._send(
+                    HTTPStatus.OK, json.dumps(payload, indent=2).encode(), "application/json",
+                    {"Content-Disposition": f'attachment; filename="{run_id}-otel.json"'})
             if path == "/api/stats":
                 real_only = self._query().get("real") in ("1", "true")
                 return self._json(HTTPStatus.OK, runs.stats(include_rehearsals=not real_only))
@@ -331,6 +405,9 @@ def make_handler(
                         "feedback": data.get("feedback") or {},
                         "source": data.get("source"),
                         "rehearsal": data.get("rehearsal"),
+                        "decision": _decision_view(data),
+                        "session": data.get("session") or {},
+                        "record_sha256": data.get("record_sha256"),
                         "saved": True,
                     },
                 )
@@ -396,8 +473,9 @@ def make_handler(
                             runs.save(
                                 run_id, raw_flow, question, record,
                                 [json.loads(e.model_dump_json()) for e in result.events],
-                                source="builder", rehearsal=rehearsal,
+                                source="builder", rehearsal=rehearsal, session=app_session(),
                             )
+                            _auto_otel(run_id)
                         except OSError:
                             pass  # still served from memory
                         tracker.finish(run_id, record, None)
@@ -446,8 +524,14 @@ def make_handler(
                     except (ValueError, TypeError) as exc:
                         return self._bad([str(exc)])
                     return self._json(HTTPStatus.OK, {"ok": True, "feedback": feedback})
+                if action == "decision":
+                    try:
+                        decision = runs.set_decision(run_id, body, actor=APP_ACTOR)
+                    except (ValueError, TypeError) as exc:
+                        return self._bad([str(exc)])
+                    return self._json(HTTPStatus.OK, {"ok": True, "decision": decision})
                 if action == "delete":
-                    runs.delete(run_id)
+                    runs.delete(run_id, actor=APP_ACTOR)
                     tracker.forget(run_id)
                     return self._json(HTTPStatus.OK, {"ok": True})
             return self._json(HTTPStatus.NOT_FOUND, {"error": "not found"})

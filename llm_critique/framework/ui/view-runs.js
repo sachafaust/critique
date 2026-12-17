@@ -68,6 +68,7 @@
             el("span", { text: r.flow_name || r.flow_id || "flow" }),
             el("span", { class: "muted", text: `${DF.when(r.started_at)} · ${r.calls} calls · ${r.rehearsal ? "free rehearsal" : DF.money(r.cost_usd, 3)}` }),
             el("span", {},
+              r.decision && (r.decision.status !== "proposed" || r.decision.outcome) ? DF.statusBadge(r.decision) : null,
               r.rehearsal ? DF.badge("rehearsal", "muted") : null,
               r.mode === "host" ? DF.badge("host mode", "muted") : null,
               r.errors ? DF.badge(`${r.errors} failed`, "warn") : null)),

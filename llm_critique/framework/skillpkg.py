@@ -1,8 +1,13 @@
-"""Install the decision-flow skill for Claude Code and Codex, or build a zip for claude.ai.
+"""Install the decision-flow skill for Claude Code, Codex, pi and opencode, or build a zip for
+claude.ai.
 
-Both tools read the open Agent Skills format: a folder with SKILL.md. The packaged folder only
+All four read the open Agent Skills format: a folder with SKILL.md. The packaged folder only
 uses frontmatter fields every surface accepts, and Codex's own settings live in
-agents/openai.yaml, which Claude ignores, so one folder serves both.
+agents/openai.yaml, which the others ignore, so one folder serves them all.
+
+Codex and pi share ~/.agents/skills, and opencode also reads ~/.claude/skills and
+~/.agents/skills, so installing for several harnesses writes each folder once and skips opencode's
+own folder when another install already covers it (two copies would load as duplicates).
 
 A copied install also bundles the built-in flows and the personas under references/, so the
 skill can run in host mode where the critique-flow command isn't available.
@@ -30,7 +35,24 @@ SKILL_SOURCE = Path(__file__).resolve().parent / "skill" / SKILL_NAME
 TARGETS: Dict[str, Dict[str, str]] = {
     "claude": {"user": "~/.claude/skills", "project": ".claude/skills"},
     "codex": {"user": "~/.agents/skills", "project": ".agents/skills"},
+    "pi": {"user": "~/.agents/skills", "project": ".agents/skills"},
+    "opencode": {"user": "~/.config/opencode/skills", "project": ".opencode/skills"},
 }
+# Claude Code is the primary harness; "all" lists it first.
+ALL_TARGETS = ["claude", "codex", "pi", "opencode"]
+# Folders a harness reads besides its own, so an install there already reaches it.
+ALSO_READS: Dict[str, List[str]] = {"opencode": ["claude", "codex", "pi"]}
+
+
+def expand_targets(choice: str) -> List[str]:
+    """claude | codex | pi | opencode | both (claude and codex) | all."""
+    if choice == "all":
+        return list(ALL_TARGETS)
+    if choice == "both":
+        return ["claude", "codex"]
+    if choice not in TARGETS:
+        raise ValueError(f"unknown target {choice!r}; choose from {', '.join(ALL_TARGETS)}, all")
+    return [choice]
 
 
 def destination(target: str, scope: str, cwd: Optional[Path] = None) -> Path:
@@ -122,6 +144,7 @@ def install(
 
     backups = backups or critique_home() / "skill-backups"
     results = []
+    written: Dict[str, str] = {}  # path -> the target that wrote it
     for target in targets:
         dest = (
             Path(dest_override).expanduser() / SKILL_NAME
@@ -130,8 +153,20 @@ def install(
         )
         item: Dict[str, Optional[str]] = {
             "target": target, "path": str(dest), "mode": "link" if link else "copy",
-            "backup": None,
+            "backup": None, "shared_with": None, "covered_by": None,
         }
+        covering = [t for t in ALSO_READS.get(target, []) if t in targets and t != target]
+        if not dest_override and covering:
+            # opencode reads the claude and agents folders too; a second copy would duplicate.
+            item.update(covered_by=covering[0], path=str(destination(covering[0], scope, cwd)),
+                        mode="covered")
+            results.append(item)
+            continue
+        if str(dest) in written:
+            item.update(shared_with=written[str(dest)], mode="shared")
+            results.append(item)
+            continue
+        written[str(dest)] = target
         if not dry_run:
             dest.parent.mkdir(parents=True, exist_ok=True)
             backup = _backup(dest, backups)

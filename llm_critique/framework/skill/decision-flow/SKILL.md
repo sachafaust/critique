@@ -1,9 +1,9 @@
 ---
 name: decision-flow
 description: Runs structured multi-perspective decision flows (expert-persona panels that debate, vote, red-team or iterate) and returns a decision record with a recommendation, confidence, dissent and cost. Use when the user wants to make or stress-test a decision, plan, proposal, design or strategy, for example "should we...", "go or no-go", "poke holes in this", "red-team this plan", "get several expert perspectives", "have them debate it", or asks to build, edit, compare or run a decision flow or critique-flow. Not for factual lookups or routine code review.
-compatibility: Engine mode needs the critique-flow command and network access, plus either a signed-in claude or codex command or provider API keys. Host mode needs none of these.
+compatibility: Works in Claude Code (primary), Codex, pi and opencode. Engine mode needs the critique-flow command and network access, plus either a signed-in claude or codex command or provider API keys. Host mode needs none of these.
 metadata:
-  version: "0.2"
+  version: "0.3"
   source: https://github.com/sachafaust/critique
 ---
 
@@ -27,6 +27,12 @@ There are two ways to run one:
 Use `critique-flow` if it is on the PATH. Otherwise use the launcher in this skill's folder,
 `scripts/critique-flow` (in Claude Code, `${CLAUDE_SKILL_DIR}/scripts/critique-flow`), which runs
 the copy that installed the skill. The examples below write `critique-flow` for either.
+
+Every run is saved with the agent session that made it, so the user can review decisions by
+session later (`critique-flow sessions`, or Sessions in `critique-flow ui`). Claude Code is
+detected on its own. Elsewhere, add `--harness codex`, `--harness pi` or `--harness opencode` to
+`run` and `record`, plus `--session <id>` if the harness shows you a session id. Add
+`--label "<a few words>"` the first time, naming what the user is working on.
 
 ## 1. Frame the decision
 
@@ -78,15 +84,26 @@ Follow `references/host-mode.md`. In short: loop on
 `critique-flow plan <flow> -f q.txt --answers answers.md --json`; for every call it returns,
 answer as that agent from its `system` and `prompt` only, and append the answer to `answers.md`
 under a header `=== call N · agent ===`. Calls returned together are independent: answer each
-without looking at the others (in Claude Code you may use one subagent per call). When the plan
-says `complete`, run `critique-flow record <flow> -f q.txt --answers answers.md --json`.
+without looking at the others. Where your harness can start subagents (Claude Code's Agent or
+Task tool, opencode's subagents), give each call to its own subagent with only its system text
+and prompt; otherwise answer them one by one, fresh each time. When the plan says `complete`, run
+`critique-flow record <flow> -f q.txt --answers answers.md --json` (with `--harness` as above).
 
 ## 7. Report
 
 Lead with the recommendation and confidence, then who decided, each position in one line, the
 dissent and why, the stop reason (say so if a budget or call limit stopped it), calls and cost
 (say so if incomplete), and that the run is saved to the local history
-(`critique-flow ui` replays it). In host mode, say that one model played every agent. Don't add
+(`critique-flow ui` replays it).
+
+## 8. After the decision
+
+If the user decides, record it: `critique-flow decision <run_id> --status accepted` (or
+`rejected`), with `--expect "<what should happen if it's right>"` and `--review-by YYYY-MM-DD`
+when they name either. When they later say how it turned out, record
+`--outcome right|partly|wrong --outcome-note "<what happened>"`. Only record what the user says;
+never mark a decision accepted or judge its outcome yourself. Every change goes into the audit
+log (`critique-flow audit`). `critique-flow review` lists decisions due for a look back. In host mode, say that one model played every agent. Don't add
 your own verdict unless asked, and label it as yours if you do. Personas are perspectives
 modelled on public figures, not their actual views.
 

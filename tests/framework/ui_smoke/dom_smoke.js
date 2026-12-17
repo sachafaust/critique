@@ -127,13 +127,26 @@ function check(cond, msg) { if (!cond) errors.push("check failed: " + msg); else
   const saw = v.querySelector(".saw-chip");
   if (saw) { saw.dispatchEvent(new w.MouseEvent("mouseenter")); await sleep(30); check(v.querySelector(".context-glow"), "hovering Saw highlights the source message"); }
 
-  // feedback
-  v.querySelectorAll(".star")[3].click();
-  [...v.querySelectorAll(".seg-btn")].find((b) => b.textContent === "It was right").click();
-  [...v.querySelectorAll(".feedback-card button")].find((b) => b.textContent === "Save").click();
-  await sleep(400);
+  // the decision: accept it, set a review date, say how it turned out, rate it
+  const card = v.querySelector(".decision-card");
+  check(card && card.querySelector(".status-badges"), "decision card shows its status");
+  card.querySelectorAll(".star")[3].click();
+  [...card.querySelectorAll(".seg-btn")].find((b) => b.textContent === "Accept").click();
+  [...card.querySelectorAll(".seg-btn")].find((b) => b.textContent === "Right").click();
+  const review = card.querySelector("input[type=date]");
+  review.value = "2020-01-01";
+  card.querySelector("textarea").value = "Fewer billing incidents";
+  [...card.querySelectorAll("button")].find((b) => b.textContent === "Save").click();
+  await sleep(500);
   const saved = await api(`/api/runs/${run1.run_id}`);
-  check(saved.feedback.rating === 4 && saved.feedback.outcome_good === true, "feedback saved");
+  check(saved.feedback.rating === 4, "rating saved");
+  check(saved.decision.status === "accepted" && saved.decision.outcome.result === "right", "decision accepted and outcome recorded");
+  check(saved.decision.review_by === "2020-01-01" && saved.decision.expected_outcome === "Fewer billing incidents", "review date and expected outcome saved");
+  const trail = await api(`/api/audit?run=${run1.run_id}`);
+  check(trail.entries.map((e) => e.action).join(",").includes("decision.updated"), "the audit trail has the change");
+  await sleep(200);
+  check(v.querySelectorAll(".decision-card .audit-list li").length >= 2, "the replay lists the run's audit trail: " + v.querySelectorAll(".decision-card .audit-list li").length);
+  check(v.querySelector(".decision-card a[href$='/otel']"), "the replay offers its OpenTelemetry trace");
 
   // a loop flow and a debate flow, to exercise round cards and sides
   for (const f of [loopFlow, debate]) {
@@ -218,6 +231,28 @@ function check(cond, msg) { if (!cond) errors.push("check failed: " + msg); else
   v = await go(w, "#/runs", 800);
   check(v.querySelectorAll(".run-row").length >= 4, "runs page lists runs: " + v.querySelectorAll(".run-row").length);
   check(v.querySelector(".run-row").getAttribute("href").startsWith("#/replay/"), "a run opens its replay");
+
+  // the Sessions dashboard groups runs by where they came from
+  v = await go(w, "#/sessions", 800);
+  v.querySelector(".runs-filters .toggle input").click();
+  await sleep(300);
+  check(v.querySelectorAll(".sess-card").length >= 1, "sessions page shows session cards: " + v.querySelectorAll(".sess-card").length);
+  check(v.querySelector(".sess-card .harness-mark.h-app"), "app runs are marked as the app's");
+  check(v.querySelector(".sess-card .status-stack .stack-part.accepted"), "the status bar shows the accepted decision");
+  check(v.querySelectorAll(".sess-tile").length === 6, "sessions page has its summary tiles");
+  check(v.querySelector(".sess-due .run-row[href='#/replay/" + run1.run_id + "']") === null, "a decision with an outcome is not due for review");
+  check(v.querySelector(".sess-activity .audit-list li"), "recent changes come from the audit log");
+  check(v.querySelector("a[href='/api/export']"), "a backup download is offered");
+  [...v.querySelectorAll("button")].find((b) => b.textContent === "Check the audit log").click();
+  await sleep(500);
+  check(/Audit log intact/.test(v.textContent), "the audit check passes");
+  const sel = v.querySelector("select[aria-label='Decision status']");
+  sel.value = "accepted"; sel.dispatchEvent(new w.Event("change"));
+  await sleep(100);
+  check(v.querySelectorAll(".sess-card .run-row").length === 1, "filtering by status leaves the accepted decision");
+  const zip = await fetch(new URL("/api/export", BASE));
+  const zipBytes = new Uint8Array(await zip.arrayBuffer());
+  check(zip.ok && zip.headers.get("content-type") === "application/zip" && zipBytes[0] === 0x50 && zipBytes[1] === 0x4b, "the backup downloads as a zip");
 
   // follow a run live from its first event
   const live = await api("/api/run", { flow: loopFlow.raw, question: q, fake: true });

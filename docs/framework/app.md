@@ -35,8 +35,10 @@ Stop it with Ctrl-C. To pick up new runs or code changes, restart it: stop the p
 
   Switch from **Conversation** to **Stages** to see each step as one card, with each agent's
   answer a tab away or all of them side by side. Play turn by turn or in real time at 1–8×, scrub
-  the timeline (one lane per agent), or follow a run while it's still going. You can rate a
-  decision and later mark it right or wrong.
+  the timeline (one lane per agent), or follow a run while it's still going. Under the
+  conversation, the decision card lets you accept, reject or supersede the decision, write the
+  outcome you expect and a date to review it, later say whether it turned out right, partly or
+  wrong, and rate it. It also lists the run's audit trail and offers its OpenTelemetry trace.
 
   When agents write a decision frame (the `eigenquestion-*` flows), each one is drawn as a 2x2
   under its message: the eigenquestion, a name for each quadrant, ★ where things stand today, a
@@ -44,6 +46,11 @@ Stop it with Ctrl-C. To pick up new runs or code changes, restart it: stop the p
   or failed. The decision card shows the final frame with the decisions it settles.
 - **Runs.** Every run on this machine, newest first, with search, a filter by flow, and a switch
   to hide rehearsals.
+- **Sessions.** Decisions grouped by the agent session that made them (Claude Code, Codex, pi,
+  opencode, the app): how many were accepted, how many turned out right, what's due for review,
+  a status bar per session and recent changes from the audit log. **Download backup** saves
+  everything as one zip, and **Check the audit log** verifies nothing was edited. See
+  [Sessions, audit, telemetry and backups](audit-and-telemetry.md).
 - **Notebook.** Your decisions over time. Each question groups its runs, with a confidence chart,
   a table of runs and a side-by-side compare. **Insights** sums cost, calls, time and feedback by
   flow, model and agent.

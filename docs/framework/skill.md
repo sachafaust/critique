@@ -1,26 +1,40 @@
-# The decision-flow skill (Claude Code and Codex)
+# The decision-flow skill (Claude Code, Codex, pi and opencode)
 
 The skill lets you run decision flows by asking: "should we…", "red-team this plan", "get a few
-expert views on this", or `/decision-flow <question>` in Claude Code.
+expert views on this", or `/decision-flow <question>` in Claude Code. Claude Code is the primary
+harness; Codex, pi and opencode read the same skill folder format.
 
 ## Install
 
 ```bash
-critique-flow install-skill                     # Claude Code and Codex, your home folder
+critique-flow install-skill                     # every harness, your home folder
 ```
 
 | Where | Command | Folder |
 | --- | --- | --- |
-| Claude Code and Codex | `install-skill` | `~/.claude/skills/decision-flow` and `~/.agents/skills/decision-flow` |
-| One tool | `install-skill --target claude` (or `codex`) | as above |
+| Every harness | `install-skill` (same as `--target all`) | `~/.claude/skills/decision-flow` and `~/.agents/skills/decision-flow` |
+| Claude Code | `install-skill --target claude` | `~/.claude/skills/decision-flow` |
+| Codex | `install-skill --target codex` | `~/.agents/skills/decision-flow` |
+| pi | `install-skill --target pi` | `~/.agents/skills/decision-flow` (shared with Codex) |
+| opencode | `install-skill --target opencode` | `~/.config/opencode/skills/decision-flow` |
 | This project only | `install-skill --scope project` | `.claude/skills/` and `.agents/skills/` here |
 | Codex builds that read `~/.codex/skills` | `install-skill --target codex --dest ~/.codex/skills` | that folder |
 | claude.ai | `install-skill --zip dist/`, then upload under Settings › Capabilities › Skills | |
 
+opencode also reads `~/.claude/skills` and `~/.agents/skills`, so with `--target all` it uses
+the Claude Code copy and gets no folder of its own (two copies would load as duplicates). Install
+it alone with `--target opencode` if you don't use Claude Code.
+
 In Claude Code, start a new session and type `/decision-flow`, or just ask. In Codex, restart it,
-check `/skills`, and use `$decision-flow`. Reinstalling moves the previous copy to
+check `/skills`, and use `$decision-flow`. In pi, start a new session. In opencode, restart it;
+the skill shows in its skill tool. Reinstalling moves the previous copy to
 `~/.critique/skill-backups/`. `--link` symlinks to the package, so edits in the repo show up at
 once.
+
+Runs the skill makes are saved with the session that made them: Claude Code is detected from its
+environment, the others from the process that started `critique-flow`, and the skill passes
+`--harness` and `--label` where it can. After the user decides, the skill records the decision and
+later its outcome. See [Sessions, audit, telemetry and backups](audit-and-telemetry.md).
 
 A copied install includes `scripts/critique-flow`, which runs this checkout with its own Python.
 The skill therefore works from a plain virtual environment without `pip install -e .`. If you

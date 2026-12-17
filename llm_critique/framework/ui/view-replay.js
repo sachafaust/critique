@@ -58,6 +58,9 @@
       flow: null,
       question: first.question || (first.record && first.record.question) || "",
       feedback: first.feedback || {},
+      decision: first.decision || null,
+      session: first.session || {},
+      recordHash: first.record_sha256 || null,
       rehearsal: Boolean(first.rehearsal),
       saved: Boolean(first.saved),
       events: [],
@@ -131,7 +134,8 @@
         started ? el("span", { class: "muted", text: " · " + DF.dateTime(started) }) : null,
         S.rehearsal ? DF.badge("Rehearsal · offline answers, no cost", "muted") : null,
         r && r.mode === "host" ? DF.badge("Host mode · one model played every agent", "muted") : null,
-        S.status === "running" ? DF.badge("Live", "live") : null);
+        S.status === "running" ? DF.badge("Live", "live") : null,
+        S.saved && S.decision ? DF.statusBadge(S.decision) : null);
       const q = el("div", { class: "rh-question" }, eyebrow, el("h1", { text: S.question }));
 
       let outcome;
@@ -506,14 +510,40 @@
       }
     }
 
-    // ── feedback: how did it turn out? ─────────────────────────────────────────
-    const feedbackBox = el("div", { class: "feedback-card" });
+    // ── the decision: accept it, set a review date, record how it turned out ───
+    const feedbackBox = el("div", { class: "feedback-card decision-card" });
+    const STATUS_LABELS = [["accepted", "Accept"], ["rejected", "Reject"], ["revisit", "Revisit"], ["superseded", "Superseded"]];
+    const OUTCOMES = [["right", "Right"], ["partly", "Partly"], ["wrong", "Wrong"]];
     function drawFeedback() {
       DF.clear(feedbackBox);
       if (S.status === "running") return;
       const fb = S.feedback || {};
+      const dec = S.decision || { status: "proposed" };
+      const outcome0 = dec.outcome || {};
+      let status = dec.status || "proposed";
       let rating = fb.rating || 0;
-      let good = fb.outcome_good;
+      let result = outcome0.result && outcome0.result !== "unknown" ? outcome0.result : null;
+      const segOf = (items, current, label, pick) => {
+        const box = el("div", { class: "seg", role: "group", "aria-label": label });
+        const draw = () => {
+          DF.clear(box);
+          items.forEach(([v, text]) => box.append(el("button", {
+            type: "button", class: "seg-btn" + (current() === v ? " on" : ""), "aria-pressed": current() === v ? "true" : "false",
+            onClick: () => { pick(current() === v ? null : v); draw(); },
+          }, text)));
+        };
+        draw();
+        return box;
+      };
+      const statusSeg = segOf(STATUS_LABELS, () => status, "Decision status", (v) => {
+        status = v || "proposed";
+        supersede.classList.toggle("is-hidden", status !== "superseded");
+      });
+      const supersede = el("input", { type: "text", class: "small-input", placeholder: "run_… that replaced it", "aria-label": "Replaced by run", value: dec.superseded_by || "" });
+      supersede.classList.toggle("is-hidden", status !== "superseded");
+      const expect = el("textarea", { rows: 2, class: "wide", placeholder: "What do you expect to happen if this is right? (checked at review)", "aria-label": "Expected outcome", value: dec.expected_outcome || "" });
+      const review = el("input", { type: "date", "aria-label": "Review by", value: dec.review_by || "" });
+      const outcomeSeg = segOf(OUTCOMES, () => result, "How it turned out", (v) => { result = v; });
       const stars = el("div", { class: "stars", role: "radiogroup", "aria-label": "Rate this decision" });
       const drawStars = () => {
         DF.clear(stars);
@@ -526,35 +556,69 @@
         }
       };
       drawStars();
-      const goodBtns = el("div", { class: "seg", role: "group", "aria-label": "Was the decision right?" });
-      const drawGood = () => {
-        DF.clear(goodBtns);
-        [[true, "It was right"], [false, "It was wrong"]].forEach(([v, label]) => {
-          goodBtns.append(el("button", {
-            type: "button", class: "seg-btn" + (good === v ? " on" : ""), "aria-pressed": good === v ? "true" : "false",
-            onClick: () => { good = good === v ? undefined : v; drawGood(); },
-          }, label));
-        });
-      };
-      drawGood();
-      const note = el("textarea", { rows: 2, class: "wide", placeholder: "What happened next? (kept with this run)", "aria-label": "Outcome note", value: fb.note || "" });
+      const note = el("textarea", { rows: 2, class: "wide", placeholder: "What happened next? (kept with this run and in the audit log)", "aria-label": "Outcome note", value: outcome0.note || fb.note || "" });
+      const history = el("ol", { class: "audit-list" });
       const save = DF.button("Save", async () => {
-        if (!S.saved) { DF.toast("This run wasn't saved to history, so feedback can't be kept", "warn"); return; }
-        const body = { note: note.value };
-        if (rating) body.rating = rating;
-        if (good !== undefined) body.outcome_good = good;
+        if (!S.saved) { DF.toast("This run wasn't saved to history, so the decision can't be kept", "warn"); return; }
+        const patch = {};
+        if (status !== (dec.status || "proposed")) patch.status = status;
+        if (status === "superseded" && supersede.value.trim() !== (dec.superseded_by || "")) patch.superseded_by = supersede.value.trim();
+        if (expect.value !== (dec.expected_outcome || "")) patch.expected_outcome = expect.value;
+        if (review.value !== (dec.review_by || "")) patch.review_by = review.value;
+        const noteChanged = note.value !== (outcome0.note || "");
+        if (result !== (outcome0.result || null) || (result && noteChanged)) {
+          patch.outcome = { result: result || "unknown", note: note.value, source: "human" };
+        }
         try {
-          const res = await DF.api(`/api/runs/${runId}/feedback`, body);
-          S.feedback = res.feedback || body;
-          DF.toast("Saved. It counts in Insights.");
+          if (Object.keys(patch).length) {
+            const res = await DF.api(`/api/runs/${runId}/decision`, patch);
+            if (res.errors) { DF.toast(res.errors.join("; "), "bad"); return; }
+            S.decision = res.decision;
+          }
+          if (rating !== (fb.rating || 0) || (!result && noteChanged)) {
+            const body = { note: note.value };
+            if (rating) body.rating = rating;
+            const res = await DF.api(`/api/runs/${runId}/feedback`, body);
+            S.feedback = res.feedback || body;
+          }
+          DF.toast("Saved, and written to the audit log.");
+          drawFeedback();
+          drawHead();
         } catch (e) { DF.toast("Couldn't save: " + e.message, "bad"); }
       }, "primary small");
+      const statusBadge = DF.statusBadge(dec);
       feedbackBox.append(
+        el("div", { class: "decision-head" },
+          el("div", { class: "eyebrow", text: "The decision" }), statusBadge),
+        el("div", { class: "fb-row" }, statusSeg, supersede),
+        el("label", { class: "field-label small", text: "Expected outcome" }), expect,
+        el("div", { class: "fb-row" },
+          el("label", { class: "small inline-field" }, "Review by ", review)),
         el("div", { class: "eyebrow", text: "How did it turn out?" }),
-        el("div", { class: "fb-row" }, stars, goodBtns),
+        el("div", { class: "fb-row" }, outcomeSeg, stars),
         note,
         el("div", { class: "fb-row end" },
-          fb.updated_at ? el("span", { class: "muted small", text: "Last saved " + DF.when(fb.updated_at) }) : null, save));
+          dec.updated_at ? el("span", { class: "muted small", text: "Last changed " + DF.when(dec.updated_at) }) : null, save),
+        el("details", { class: "audit-box" },
+          el("summary", { text: "Audit trail and exports" }),
+          el("p", { class: "small muted", text: S.recordHash
+            ? "This record has a fingerprint taken when it was saved; the audit check in Sessions confirms it hasn't changed since."
+            : "This run was saved before records were fingerprinted." }),
+          history,
+          el("div", { class: "row-gap" },
+            el("a", { class: "btn small", href: `/api/runs/${runId}/otel`, download: `${runId}-otel.json`, text: "OpenTelemetry trace" }),
+            S.session && S.session.harness ? el("span", { class: "muted small", text: "Made in " + DF.harnessName(S.session.harness) + (S.session.label ? " · " + S.session.label : "") }) : null)));
+      if (S.saved) {
+        DF.api(`/api/audit?run=${runId}`).then((res) => {
+          for (const entry of (res.entries || []).slice().reverse()) {
+            history.append(el("li", {},
+              el("span", { class: "muted small", text: DF.dateTime(entry.ts) + " · " }),
+              el("strong", { class: "small", text: DF.auditAction(entry.action) }),
+              el("span", { class: "small", text: " " + (entry.summary || "") })));
+          }
+          if (!history.children.length) history.append(el("li", { class: "muted small", text: "No entries yet." }));
+        }).catch(() => {});
+      }
     }
 
     // ── ingest events (initial load and live polling) ──────────────────────────
@@ -1149,6 +1213,7 @@
         S.record = d.record || S.record;
         S.saved = Boolean(d.saved);
         if (d.feedback) S.feedback = d.feedback;
+        if (d.decision) { S.decision = d.decision; S.session = d.session || {}; S.recordHash = d.record_sha256 || null; }
         for (const c of M.calls.values()) markAgreement(c);
         M.items.filter((i) => i.kind === "final").forEach(drawFinal);
         drawHead();
@@ -1174,7 +1239,11 @@
       if (!alive) return;
       try {
         const d = await DF.api(`/api/runs/${encodeURIComponent(runId)}?since=${S.events.length}`);
-        if (d.saved) { S.saved = true; S.feedback = d.feedback || {}; drawHead(); drawFeedback(); }
+        if (d.saved) {
+          S.saved = true; S.feedback = d.feedback || {};
+          S.decision = d.decision || null; S.session = d.session || {}; S.recordHash = d.record_sha256 || null;
+          drawHead(); drawFeedback();
+        }
       } catch (e) { /* keep what we have */ }
     }
 

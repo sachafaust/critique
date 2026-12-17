@@ -16,6 +16,10 @@ llm_critique/framework/
   keys.py                keys files (names only, never printed)
   record.py              Contribution, VoteResult, RunResult
   runstore.py            ~/.critique/runs history
+  session.py             which harness and session a run came from
+  audit.py               the hash-chained audit log
+  otel.py                OpenTelemetry (OTLP/JSON) export
+  backup.py              export and import of runs, the audit log and flows
   host.py                host mode (plan / record)
   suggest.py, compare.py
   server.py, ui/         the local app

@@ -150,7 +150,8 @@
           el("span", { class: "nb-meta" },
             el("span", { class: "nb-rec", text: l.recommendation || "no recommendation" }),
             DF.bar(l.confidence), el("span", { class: "muted", text: DF.pct(l.confidence) })),
-          el("span", { class: "nb-meta muted small" }, `${d.count} run${d.count > 1 ? "s" : ""} · ${DF.when(d.last_at)}`)));
+          el("span", { class: "nb-meta muted small" }, `${d.count} run${d.count > 1 ? "s" : ""} · ${DF.when(d.last_at)}`,
+            l.decision && (l.decision.status !== "proposed" || l.decision.outcome) ? DF.statusBadge(l.decision) : null)));
       }
     }
 
@@ -211,8 +212,7 @@
           el("td", { class: "nowrap" }, DF.bar(r.confidence), " ", DF.pct(r.confidence)),
           el("td", { class: "num" }, DF.money(r.cost_usd, 3)),
           el("td", { class: "num" }, DF.duration(r.duration_ms)),
-          el("td", {}, stars(r.feedback && r.feedback.rating), r.feedback && r.feedback.outcome_good === true ? DF.badge("right", "good") : null,
-            r.feedback && r.feedback.outcome_good === false ? DF.badge("wrong", "bad") : null),
+          el("td", {}, stars(r.feedback && r.feedback.rating), " ", DF.statusBadge(r.decision)),
           el("td", { class: "nowrap" }, DF.button("Replay", () => DF.go(`#/replay/${r.run_id}`), "small primary")));
       });
       detail.append(
@@ -270,13 +270,14 @@
       const flowName = (id) => { const f = DF.state.meta.flows.find((x) => x.id === id); return f ? f.name : id; };
 
       const flows = Object.entries(s.by_flow).sort((a, b) => b[1].runs - a[1].runs);
-      body.append(table("Flows", "Confidence is the final decision's; ratings come from the feedback you leave on replays.",
-        ["Flow", "Runs", "Avg confidence", "Avg rating", "Avg time", "Spent"],
+      body.append(table("Flows", "Confidence is the final decision's. Ratings and outcomes come from what you record on each replay; partly right counts half.",
+        ["Flow", "Runs", "Avg confidence", "Avg rating", "Turned out right", "Avg time", "Spent"],
         flows.map(([id, f]) => el("tr", {},
           el("td", {}, el("a", { href: `#/flow/${encodeURIComponent(id)}`, text: flowName(id) })),
           el("td", { class: "num" }, String(f.runs)),
           el("td", {}, meter(f.avg_confidence)),
           el("td", {}, stars(f.avg_rating)),
+          el("td", {}, f.judged ? el("span", { class: "nowrap" }, DF.bar(f.right_rate, "good"), ` ${DF.pct(f.right_rate)} of ${f.judged}`) : el("span", { class: "muted", text: "–" })),
           el("td", { class: "num" }, DF.duration(f.avg_duration_ms)),
           el("td", { class: "num" }, DF.money(f.cost_usd, 3))))));
 

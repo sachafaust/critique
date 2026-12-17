@@ -18,8 +18,9 @@ into the same decision record a real run produces: vote tallies, loop thresholds
 3. For each call, take on the `system` text as your identity and answer the `prompt`. Use only
    what the prompt shows: it already contains the contributions this agent is allowed to see.
    Calls returned together are independent. Answer each one fresh, without reusing another
-   call's reasoning. In Claude Code you can give each call to its own subagent with the system
-   text and the prompt, which keeps the answers independent.
+   call's reasoning. Where the harness has subagents (Claude Code's Agent or Task tool,
+   opencode's subagents), give each call to its own subagent with the system text and the
+   prompt, which keeps the answers independent. In Codex and pi, answer them one at a time.
 4. End every answer with these lines:
 
    ```

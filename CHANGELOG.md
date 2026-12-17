@@ -2,6 +2,41 @@
 
 All notable changes to this project. Dates are when the change landed on its branch.
 
+## Unreleased: sessions, audit, OpenTelemetry and backups (2026-12-17)
+
+### Added
+- **Sessions.** Every saved run records the agent session that made it: harness (Claude Code,
+  Codex, pi, opencode, the app), session id, label and project. `run` and `record` take
+  `--harness`, `--session` and `--label`; otherwise Claude Code's environment or the parent
+  process is used. `critique-flow sessions` and the app's new **Sessions** dashboard group runs
+  by session, with outcomes, statuses, what's due for review and recent changes.
+- **Decision lifecycle.** Each run has a decision block: `proposed`, `accepted`, `rejected`,
+  `revisit` or `superseded` (with the run that replaced it), an expected outcome, a review date,
+  and an outcome (`right`, `partly`, `wrong`) with a note and a source (human, LLM judge, code).
+  `critique-flow decision` and `review`, and a decision card on every replay. Insights shows how
+  often each flow's decisions turned out right.
+- **Audit log.** `~/.critique/audit.jsonl`, hash-chained, with every save, delete, decision
+  change, outcome, rating, export and import. Saved runs carry `record_sha256`.
+  `critique-flow audit --verify` and the app's **Check the audit log** catch edited or removed
+  entries and changed records.
+- **OpenTelemetry export.** `critique-flow otel` turns runs into OTLP/JSON traces following the
+  GenAI semantic conventions (`invoke_workflow`, steps, `invoke_agent` spans with model,
+  provider, tokens and cost), sent to any OTLP/HTTP endpoint or written to a file, with no SDK.
+  Content is left out unless asked for. `CRITIQUE_OTEL=1` or `CRITIQUE_OTEL_FILE` exports each
+  run as it is saved.
+- **Backups.** `critique-flow export` writes a zip (runs, audit log, your flows, a summary
+  JSONL and MADR-style Markdown records, with a SHA-256 manifest), or JSON Lines, or Markdown.
+  `critique-flow import` verifies and restores, never overwriting. **Download backup** in the app.
+- **pi and opencode.** `install-skill --target pi|opencode|all` (now the default). Each folder is
+  written once, and opencode reuses the Claude Code copy when both are installed. The skill
+  dispatches host-mode calls to subagents where the harness has them.
+- A docs page, [Sessions, audit, telemetry and backups](docs/framework/audit-and-telemetry.md),
+  including how this compares with OpenTelemetry tools, decision platforms and Palantir.
+
+### Changed
+- Saved runs are schema 2. Older runs still load; their "it was right/wrong" feedback shows as
+  an outcome.
+
 ## Unreleased: eigenquestion flows and decision frames (2026-12-17)
 
 ### Added

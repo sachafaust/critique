@@ -10,9 +10,15 @@
   critique-flow record FLOW -f q.txt       host mode: the decision record from your answers
   critique-flow save FILE                  validate a flow and add it to your library
   critique-flow history                    recent runs saved on this machine
+  critique-flow sessions                   runs grouped by the agent session that made them
+  critique-flow decision RUN --status ...  accept, reject or supersede a decision; record outcome
+  critique-flow review                     decisions whose review date has come
+  critique-flow audit [--verify]           the audit log of every change, and its hash check
+  critique-flow otel RUN|--all             export runs as OpenTelemetry traces
+  critique-flow export / import            back up and restore runs, the audit log and flows
   critique-flow doctor                     what is installed, configured and ready
   critique-flow schema                     the flow schema, for writing flows
-  critique-flow install-skill              install the decision-flow skill (Claude, Codex)
+  critique-flow install-skill              install the skill (Claude Code, Codex, pi, opencode)
   critique-flow ui                         open the app in a browser
 
 FLOW is a flow id (built-in or in your library) or a path to a .yaml file.
@@ -31,6 +37,7 @@ import json
 import os
 import platform
 import sys
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -41,7 +48,8 @@ from .models import ROUTE_LABELS, ModelRegistry, cli_path, route_preference
 from .personas import PersonaLibrary
 from .primitives import REGISTRY
 from .record import Event
-from .runstore import RunStore, critique_home
+from .runstore import (DECISION_STATUSES, OUTCOME_RESULTS, OUTCOME_SOURCES, RunStore,
+                       critique_home)
 from .spec import FlowSpec, FlowStore, LoadedFlow, estimate, explain_errors, validate_flow
 
 EXIT_INVALID = 2
@@ -186,22 +194,52 @@ def _print_frame(frame) -> None:
               + (f" (failed: {', '.join(failed)})" if failed else ""))
 
 
+def _session(args) -> Dict[str, Any]:
+    from .session import detect_session
+
+    return detect_session(harness=getattr(args, "harness", None),
+                          session_id=getattr(args, "session", None),
+                          label=getattr(args, "label", None))
+
+
 def _save_run(runs: RunStore, store: FlowStore, ref: str, question: str, result, source: str,
-              rehearsal: bool, quiet: bool) -> Optional[str]:
+              rehearsal: bool, quiet: bool, session: Optional[Dict[str, Any]] = None,
+              registry: Optional[ModelRegistry] = None) -> Optional[str]:
     try:
         raw_flow, _ = store.load_raw(ref)
         path = runs.save(
             result.record.run_id, raw_flow, question,
             json.loads(result.record.model_dump_json()),
             [json.loads(e.model_dump_json()) for e in result.events],
-            source=source, rehearsal=rehearsal,
+            source=source, rehearsal=rehearsal, session=session,
         )
     except (OSError, KeyError) as exc:
         print(f"warning: run not saved to history: {exc}", file=sys.stderr)
         return None
     if not quiet:
         print(f"Saved to history: {path}", file=sys.stderr)
+    _auto_otel(runs, result.record.run_id, registry, quiet)
     return str(path)
+
+
+def _auto_otel(runs: RunStore, run_id: str, registry, quiet: bool) -> None:
+    from . import otel
+
+    if not otel.auto_export_target():
+        return
+    try:
+        note = otel.auto_export(runs.get(run_id), registry)
+    except Exception as exc:  # telemetry must never break a run
+        print(f"warning: OpenTelemetry export failed: {exc}", file=sys.stderr)
+        return
+    if note and not quiet:
+        print(f"OpenTelemetry: {note}", file=sys.stderr)
+
+
+def _session_args(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--harness", help="claude, codex, pi, opencode... (detected if omitted)")
+    command.add_argument("--session", help="the agent session id this run belongs to")
+    command.add_argument("--label", help="a name for the session, shown in the dashboard")
 
 
 def _flow_args(command: argparse.ArgumentParser, question: bool = True) -> None:
@@ -256,6 +294,7 @@ def build_parser() -> argparse.ArgumentParser:
             command.add_argument("--events", help="write the event log to this JSONL file")
             command.add_argument("--no-save", action="store_true",
                                  help="don't save this run to the local history")
+            _session_args(command)
 
     plan = sub.add_parser("plan", help="host mode: the next calls for you to answer")
     _flow_args(plan)
@@ -266,6 +305,7 @@ def build_parser() -> argparse.ArgumentParser:
     rec.add_argument("--answers", required=True, help="your answers to every call")
     rec.add_argument("--no-save", action="store_true",
                      help="don't save this run to the local history")
+    _session_args(rec)
 
     save = sub.add_parser("save", help="validate a flow file and add it to your library")
     save.add_argument("file")
@@ -277,13 +317,64 @@ def build_parser() -> argparse.ArgumentParser:
     history.add_argument("-n", type=int, default=20, help="how many runs to show")
     history.add_argument("--json", action="store_true", help="print JSON")
 
+    ses = sub.add_parser("sessions", help="runs grouped by the agent session that made them")
+    ses.add_argument("-n", type=int, default=20, help="how many sessions to show")
+    ses.add_argument("--json", action="store_true", help="print JSON")
+
+    dec = sub.add_parser("decision", help="move a decision along and record how it turned out")
+    dec.add_argument("run_id")
+    dec.add_argument("--status", choices=list(DECISION_STATUSES))
+    dec.add_argument("--note", help="why (kept with the decision and in the audit log)")
+    dec.add_argument("--expect", help="the outcome you expect, to check later")
+    dec.add_argument("--review-by", help="date to look back at it, YYYY-MM-DD")
+    dec.add_argument("--superseded-by", help="the run that replaced this decision")
+    dec.add_argument("--outcome", choices=list(OUTCOME_RESULTS), help="how it turned out")
+    dec.add_argument("--outcome-note", help="what happened")
+    dec.add_argument("--outcome-source", choices=list(OUTCOME_SOURCES), default="human")
+    dec.add_argument("--json", action="store_true", help="print JSON")
+
+    rev = sub.add_parser("review", help="decisions whose review date has come")
+    rev.add_argument("--today", help="pretend today is this date, YYYY-MM-DD")
+    rev.add_argument("--json", action="store_true", help="print JSON")
+
+    aud = sub.add_parser("audit", help="the audit log, or --verify its hash chain and records")
+    aud.add_argument("--run", help="only entries for this run")
+    aud.add_argument("-n", type=int, default=30, help="how many entries to show")
+    aud.add_argument("--verify", action="store_true",
+                     help="check the log's hash chain and every saved record's hash")
+    aud.add_argument("--json", action="store_true", help="print JSON")
+
+    ot = sub.add_parser("otel", help="export runs as OpenTelemetry traces (OTLP/JSON)")
+    ot.add_argument("run_ids", nargs="*", help="run ids (default: the latest run)")
+    ot.add_argument("--all", action="store_true", help="every saved run")
+    ot.add_argument("--endpoint", help="OTLP/HTTP endpoint (default: $OTEL_EXPORTER_OTLP_ENDPOINT)")
+    ot.add_argument("--out", help="write the JSON to this file instead of sending it")
+    ot.add_argument("--content", action="store_true",
+                    help="include the question, prompts and answers (off by default)")
+    ot.add_argument("--no-rehearsals", action="store_true", help="skip fake-model rehearsals")
+
+    exp = sub.add_parser("export", help="back up runs, the audit log and your flows")
+    exp.add_argument("--out", default=".", help="file or folder (default: this folder)")
+    exp.add_argument("--format", choices=["zip", "jsonl", "jsonl-full", "madr"], default="zip",
+                     help="zip: full backup; jsonl: one summary per run; madr: Markdown records")
+    exp.add_argument("--since", help="only runs started on or after this date, YYYY-MM-DD")
+    exp.add_argument("--no-rehearsals", action="store_true", help="skip fake-model rehearsals")
+    exp.add_argument("--json", action="store_true", help="print JSON")
+
+    imp = sub.add_parser("import", help="restore a backup zip (adds what's missing)")
+    imp.add_argument("file")
+    imp.add_argument("--dry-run", action="store_true", help="show what would be added")
+    imp.add_argument("--json", action="store_true", help="print JSON")
+
     sub.add_parser("doctor", help="what is installed, configured and ready").add_argument(
         "--json", action="store_true", help="print JSON")
     sub.add_parser("schema", help="the flow schema, primitives, personas and models").add_argument(
         "--json", action="store_true", help="print JSON (always JSON; kept for symmetry)")
 
     skill = sub.add_parser("install-skill", help="install the decision-flow skill")
-    skill.add_argument("--target", choices=["claude", "codex", "both"], default="both")
+    skill.add_argument("--target", choices=["claude", "codex", "pi", "opencode", "both", "all"],
+                       default="all",
+                       help="which harness (default all; Claude Code is the primary one)")
     skill.add_argument("--scope", choices=["user", "project"], default="user",
                        help="user: your home folder; project: the current folder")
     skill.add_argument("--link", action="store_true",
@@ -419,7 +510,8 @@ def _cmd_run(args, store, registry, personas, runs) -> int:
         on_event=None if args.json else _print_event,
     )
     if not args.no_save:
-        _save_run(runs, store, args.flow, question, result, "cli", override == "fake", False)
+        _save_run(runs, store, args.flow, question, result, "cli", override == "fake", False,
+                  session=_session(args), registry=registry)
     if args.events:
         with open(args.events, "w", encoding="utf-8") as handle:
             for event in result.events:
@@ -490,7 +582,8 @@ def _cmd_host(args, store, registry, personas, runs) -> int:
         return 0
     saved = None
     if not args.no_save:
-        saved = _save_run(runs, store, args.flow, question, outcome, "skill-host", False, args.json)
+        saved = _save_run(runs, store, args.flow, question, outcome, "skill-host", False, args.json,
+                          session=_session(args), registry=registry)
     if args.json:
         data = json.loads(outcome.record.model_dump_json())
         data["saved_to"] = saved
@@ -656,7 +749,7 @@ def _cmd_install_skill(args) -> int:
             print(f"Built {path}. Upload it on claude.ai under Settings > Capabilities > Skills.")
             print("There it runs in host mode unless provider calls are allowed.")
         return 0
-    targets = ["claude", "codex"] if args.target == "both" else [args.target]
+    targets = skillpkg.expand_targets(args.target)
     results = skillpkg.install(targets, scope=args.scope, link=args.link, dest_override=args.dest,
                                dry_run=args.dry_run)
     if args.json:
@@ -664,6 +757,12 @@ def _cmd_install_skill(args) -> int:
         return 0
     verb = "Would install" if args.dry_run else ("Linked" if args.link else "Installed")
     for item in results:
+        if item.get("covered_by"):
+            print(f"{item['target']}: reads {item['path']}, installed for {item['covered_by']}")
+            continue
+        if item.get("shared_with"):
+            print(f"{item['target']}: shares {item['path']} with {item['shared_with']}")
+            continue
         print(f"{verb} the decision-flow skill for {item['target']} at {item['path']}")
         if item["backup"]:
             print(f"  the previous copy is in {item['backup']}")
@@ -673,6 +772,210 @@ def _cmd_install_skill(args) -> int:
         print("Codex: restart it and check /skills, then use $decision-flow. If it doesn't show,")
         print("  run again with --target codex --dest ~/.codex/skills.")
         print("  Engine mode in Codex needs network access approved for the command.")
+    if "pi" in targets:
+        print("pi: start a new session; the skill loads from the .agents/skills folder.")
+    if "opencode" in targets:
+        print("opencode: restart it; the skill shows in its skill tool.")
+    return 0
+
+
+def _cmd_sessions(args, runs: RunStore) -> int:
+    sessions = runs.sessions()[: args.n]
+    if args.json:
+        _emit(sessions)
+        return 0
+    if not sessions:
+        print("No saved runs yet.")
+        return 0
+    for item in sessions:
+        name = item.get("label") or item.get("harness") or item["key"]
+        outcomes = ", ".join(f"{k} {v}" for k, v in item.get("outcomes", {}).items()) or "none yet"
+        print(f"{name}  ({item['key']})")
+        print(f"  {item['count']} runs, last {(item.get('last_at') or '')[:16]}, "
+              f"${item.get('cost_usd', 0):.4f}; outcomes: {outcomes}")
+        for run in item["runs"][:5]:
+            status = (run.get("decision") or {}).get("status", "proposed")
+            print(f"    {run['run_id']}  {status:<10} {run.get('flow_id', ''):<24} "
+                  f"{(run.get('question') or '')[:50]}")
+    return 0
+
+
+def _cmd_decision(args, runs: RunStore) -> int:
+    patch: Dict[str, Any] = {}
+    for key, value in (("status", args.status), ("note", args.note),
+                       ("expected_outcome", args.expect), ("review_by", args.review_by),
+                       ("superseded_by", args.superseded_by)):
+        if value is not None:
+            patch[key] = value
+    if args.outcome or args.outcome_note:
+        patch["outcome"] = {"result": args.outcome or "unknown", "note": args.outcome_note or "",
+                            "source": args.outcome_source}
+    session = _session(args)
+    try:
+        decision = runs.set_decision(args.run_id, patch, actor=_cli_actor(session))
+    except KeyError:
+        print(f"No saved run {args.run_id}.", file=sys.stderr)
+        return EXIT_INVALID
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return EXIT_INVALID
+    if args.json:
+        _emit(decision)
+    else:
+        outcome = (decision.get("outcome") or {}).get("result")
+        print(f"{args.run_id}: {decision['status']}" + (f", turned out {outcome}" if outcome else "")
+              + (f", review by {decision['review_by']}" if decision.get("review_by") else ""))
+    return 0
+
+
+def _cli_actor(session: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: session.get(k) for k in ("actor", "harness", "session_id") if session.get(k)} | {
+        "via": "cli"}
+
+
+def _cmd_review(args, runs: RunStore) -> int:
+    due = runs.due_for_review(args.today)
+    if args.json:
+        _emit(due)
+        return 0
+    if not due:
+        print("Nothing is due for review.")
+        return 0
+    print(f"{len(due)} decision(s) due for review:")
+    for item in due:
+        decision = item.get("decision") or {}
+        print(f"  {item['run_id']}  due {decision.get('review_by')}  {item.get('question', '')[:60]}")
+        if decision.get("expected_outcome"):
+            print(f"    expected: {decision['expected_outcome'][:100]}")
+    print("Record how each turned out with: critique-flow decision RUN --outcome right|partly|wrong")
+    return 0
+
+
+def _cmd_audit(args, runs: RunStore) -> int:
+    if args.verify:
+        report = runs.audit.verify()
+        records = {"checked": 0, "ok": 0, "changed": [], "unhashed": 0}
+        for summary in runs.list(limit=10_000_000):
+            verdict = runs.verify_record(summary["run_id"])
+            records["checked"] += 1
+            if verdict is None:
+                records["unhashed"] += 1
+            elif verdict:
+                records["ok"] += 1
+            else:
+                records["changed"].append(summary["run_id"])
+        report["records"] = records
+        ok = report.get("ok") and not records["changed"]
+        if args.json:
+            _emit(report)
+        else:
+            if report.get("ok"):
+                print(f"Audit log: {report.get('entries', 0)} entries, hash chain intact.")
+            else:
+                print(f"Audit log: problem at line {report.get('line')}: {report.get('problem')}")
+            print(f"Records: {records['ok']} of {records['checked']} match the hash taken when "
+                  f"saved" + (f", {records['unhashed']} saved before hashing" if records["unhashed"]
+                              else "") + ".")
+            for run_id in records["changed"]:
+                print(f"  changed since it was saved: {run_id}")
+        return 0 if ok else EXIT_INVALID
+    entries = (list(runs.audit.entries(args.run))[-args.n:] if args.run
+               else runs.audit.tail(args.n))
+    if args.json:
+        _emit(entries)
+        return 0
+    if not entries:
+        print("The audit log is empty.")
+        return 0
+    for entry in entries:
+        actor = entry.get("actor") or {}
+        who = actor.get("harness") or actor.get("via") or actor.get("source") or ""
+        print(f"{entry['ts'][:19]}  {entry['action']:<17} {entry.get('run_id') or '':<16} "
+              f"{who:<10} {entry.get('summary', '')}")
+    return 0
+
+
+def _cmd_otel(args, runs: RunStore, registry: ModelRegistry) -> int:
+    from . import otel
+
+    if args.all:
+        ids = [s["run_id"] for s in runs.list(limit=10_000_000)]
+    elif args.run_ids:
+        ids = args.run_ids
+    else:
+        latest = runs.list(limit=1)
+        ids = [latest[0]["run_id"]] if latest else []
+    datas = []
+    for run_id in ids:
+        try:
+            data = runs.get(run_id)
+        except KeyError:
+            print(f"No saved run {run_id}.", file=sys.stderr)
+            return EXIT_INVALID
+        if args.no_rehearsals and data.get("rehearsal"):
+            continue
+        datas.append(data)
+    if not datas:
+        print("No runs to export.", file=sys.stderr)
+        return EXIT_INVALID
+    payload = otel.to_otlp(datas, registry, content=True if args.content else None)
+    spans = sum(len(s["spans"]) for r in payload["resourceSpans"] for s in r["scopeSpans"])
+    endpoint = args.endpoint or (None if args.out else otel.endpoint_from_env())
+    if args.out or not endpoint:
+        text = json.dumps(payload, indent=2)
+        if args.out and args.out != "-":
+            Path(args.out).expanduser().write_text(text, encoding="utf-8")
+            print(f"Wrote {len(datas)} run(s), {spans} spans to {args.out}", file=sys.stderr)
+        else:
+            print(text)
+        return 0
+    try:
+        status = otel.send(payload, endpoint, otel.headers_from_env())
+    except (RuntimeError, ValueError) as exc:
+        print(f"OpenTelemetry export failed: {exc}", file=sys.stderr)
+        return EXIT_INVALID
+    print(f"Sent {len(datas)} run(s), {spans} spans to {otel.traces_url(endpoint)} ({status}).")
+    return 0
+
+
+def _cmd_backup(args, runs: RunStore, store: FlowStore) -> int:
+    from . import backup
+
+    actor = _cli_actor(_session(args))
+    if args.command == "import":
+        try:
+            report = backup.import_zip(runs, args.file, store.user_dir, dry_run=args.dry_run,
+                                       actor=actor)
+        except (backup.BackupError, OSError) as exc:
+            print(f"Import failed: {exc}", file=sys.stderr)
+            return EXIT_INVALID
+        if args.json:
+            _emit(report)
+        else:
+            verb = "Would add" if args.dry_run else "Added"
+            print(f"{verb} {len(report['added'])} runs and {len(report['flows_added'])} flows. "
+                  f"{len(report['same'])} already here, {len(report['conflicts'])} differ from "
+                  f"yours (kept yours), {len(report['bad'])} failed checks.")
+            for item in report["bad"]:
+                print(f"  {item['path']}: {item['reason']}")
+        return 0 if not report["bad"] else EXIT_INVALID
+    since = args.since
+    rehearsals = not args.no_rehearsals
+    out = Path(args.out).expanduser()
+    stamp = time.strftime("%Y-%m-%d")
+    if args.format == "zip":
+        result = backup.export_zip(runs, out, store.user_dir, rehearsals, since, actor=actor)
+    elif args.format in ("jsonl", "jsonl-full"):
+        target = out if out.suffix.lower() in (".jsonl", ".json") else (
+            out / f"critique-runs-{stamp}.jsonl")
+        result = backup.export_jsonl(runs, target, args.format == "jsonl-full", rehearsals, since)
+    else:
+        target = out / f"critique-decisions-{stamp}" if out.exists() else out
+        result = backup.export_madr(runs, target, rehearsals, since)
+    if args.json:
+        _emit(result)
+    else:
+        print(f"Exported {result['runs']} runs to {result['path']}")
     return 0
 
 
@@ -697,6 +1000,18 @@ def main(argv: Optional[List[str]] = None) -> int:
         return _cmd_suggest(args, store, registry, personas)
     if args.command == "history":
         return _cmd_history(args, runs)
+    if args.command == "sessions":
+        return _cmd_sessions(args, runs)
+    if args.command == "decision":
+        return _cmd_decision(args, runs)
+    if args.command == "review":
+        return _cmd_review(args, runs)
+    if args.command == "audit":
+        return _cmd_audit(args, runs)
+    if args.command == "otel":
+        return _cmd_otel(args, runs, registry)
+    if args.command in ("export", "import"):
+        return _cmd_backup(args, runs, store)
     if args.command == "doctor":
         return _cmd_doctor(args, store, registry, runs, keys_report)
     if args.command == "schema":

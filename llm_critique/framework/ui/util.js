@@ -417,6 +417,33 @@ DF.modal = function modal(title, body, actions) {
 
 DF.go = (hash) => { window.location.hash = hash; };
 
+// ── decisions, sessions and the audit log ───────────────────────────────────────
+DF.STATUS_NAMES = { proposed: "Proposed", accepted: "Accepted", rejected: "Rejected", superseded: "Superseded", revisit: "Revisit" };
+DF.STATUS_TONES = { proposed: "muted", accepted: "good", rejected: "bad", superseded: "muted", revisit: "warn" };
+DF.OUTCOME_NAMES = { right: "Turned out right", partly: "Partly right", wrong: "Turned out wrong", unknown: "Outcome unknown" };
+DF.OUTCOME_TONES = { right: "good", partly: "warn", wrong: "bad", unknown: "muted" };
+
+DF.statusBadge = function statusBadge(decision) {
+  const d = decision || {};
+  const status = d.status || "proposed";
+  const out = [DF.badge(DF.STATUS_NAMES[status] || status, DF.STATUS_TONES[status] || "muted")];
+  const result = d.outcome && d.outcome.result;
+  if (result && result !== "unknown") out.push(DF.badge(DF.OUTCOME_NAMES[result], DF.OUTCOME_TONES[result]));
+  return el("span", { class: "status-badges" }, out);
+};
+
+DF.harnessName = function harnessName(h) {
+  return ({ claude: "Claude Code", codex: "Codex", pi: "pi", opencode: "opencode", app: "the app", cli: "a terminal" })[h] || h || "unknown";
+};
+
+DF.auditAction = function auditAction(action) {
+  return ({
+    "run.saved": "Saved", "run.deleted": "Deleted", "decision.updated": "Decision changed",
+    "outcome.recorded": "Outcome recorded", "feedback.updated": "Rated",
+    "export.created": "Backup made", "import.applied": "Backup restored",
+  })[action] || action;
+};
+
 // Session scratch space shared by views (e.g. a flow drafted in Ask, opened in the editor).
 DF.scratch = {};
 

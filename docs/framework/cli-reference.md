@@ -47,7 +47,14 @@ Answers file format: one block per call, headed `=== call N · agent ===`.
 | `save FILE` | `--force`, `--json` | Validates a flow and copies it into your library (`--force` replaces one with the same id). |
 | `history` | `--flow ID`, `-n N`, `--json` | Recent runs saved on this machine. |
 | `ui` | `--host`, `--port` (8765), `--no-browser` | Starts the local app. See [The app](app.md). |
-| `install-skill` | `--target claude\|codex\|both`, `--scope user\|project`, `--link`, `--dest DIR`, `--zip DIR`, `--dry-run`, `--json` | Installs the decision-flow skill. See [Skill](skill.md). |
+| `sessions` | `-n N`, `--json` | Runs grouped by the agent session that made them. |
+| `decision RUN` | `--status`, `--note`, `--expect`, `--review-by`, `--superseded-by`, `--outcome right\|partly\|wrong`, `--outcome-note`, `--outcome-source`, `--json` | Accept, reject or supersede a decision, and record how it turned out. |
+| `review` | `--today`, `--json` | Decisions whose review date has come and have no outcome. |
+| `audit` | `--run RUN`, `-n N`, `--verify`, `--json` | The audit log, or a check of its hash chain and every record. |
+| `otel [RUN…]` | `--all`, `--endpoint URL`, `--out FILE`, `--content`, `--no-rehearsals` | Export runs as OpenTelemetry traces (OTLP/JSON). |
+| `export` | `--out`, `--format zip\|jsonl\|jsonl-full\|madr`, `--since`, `--no-rehearsals`, `--json` | Back up runs, the audit log and your flows. |
+| `import FILE` | `--dry-run`, `--json` | Restore a backup; adds what's missing, never overwrites. |
+| `install-skill` | `--target claude\|codex\|pi\|opencode\|both\|all` (default all), `--scope user\|project`, `--link`, `--dest DIR`, `--zip DIR`, `--dry-run`, `--json` | Installs the decision-flow skill. See [Skill](skill.md). |
 
 ## Exit codes
 
@@ -68,3 +75,7 @@ Answers file format: one block per call, headed `=== call N · agent ===`.
 | `CRITIQUE_CLAUDE_BIN`, `CRITIQUE_CODEX_BIN` | Paths to `claude` / `codex`. |
 | `CRITIQUE_CLI_TIMEOUT` | Seconds per login call (default 600). |
 | `CRITIQUE_KEYS` | Extra keys file or folder, or `off`. |
+| `CRITIQUE_HARNESS`, `CRITIQUE_SESSION_ID` | The session a run belongs to (`run` and `record` also take `--harness`, `--session`, `--label`). |
+| `CRITIQUE_SESSION_DETECT` | `off` stops detecting the harness from parent processes. |
+| `CRITIQUE_OTEL`, `CRITIQUE_OTEL_FILE` | Send every saved run as a trace (to `OTEL_EXPORTER_OTLP_ENDPOINT`), or append it to a file. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_HEADERS`, `OTEL_INSTRUMENTATION_GENAI_CAPTURE_CONTENT` | Standard OpenTelemetry settings. See [Sessions, audit, telemetry and backups](audit-and-telemetry.md). |
