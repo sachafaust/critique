@@ -178,7 +178,8 @@ def plan_calls(
             "Answer every call below as that agent, from its system prompt, using only the "
             "context in its prompt. Calls listed together are independent: don't let one answer "
             "shape another. End each answer with the RECOMMENDATION / CONFIDENCE / SCORE lines "
-            "(and VOTE when options are given). Append the answers under '=== call N · agent ===' "
+            "(and VOTE when options are given, and the EIGENQUESTION frame lines when the prompt asks "
+            "for them). Append the answers under '=== call N · agent ===' "
             "headers, then ask for the plan again."
         ),
     }
