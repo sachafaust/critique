@@ -2,6 +2,45 @@
 
 A powerful CLI tool that uses a **creator-critic iterative workflow** to generate high-quality content. Multiple AI models work together: one creates content, while others provide detailed critique and feedback, iterating until convergence.
 
+## 🧭 New: decision flow framework
+
+Put a hard decision in front of a panel of AI experts (Buffett, Feynman, Russinovich, …) and get
+back a decision you can inspect: a recommendation, a confidence, who decided, each position, the
+dissent and the cost, plus a replay of the whole conversation.
+
+```bash
+pip install -e .
+critique-flow doctor                                  # runs on your Claude Code / Codex login, or API keys
+echo "Should we raise prices 10%?" > q.txt
+critique-flow suggest -f q.txt                        # which decision method fits
+critique-flow run expert-panel-synthesis -f q.txt --fake      # free rehearsal
+critique-flow run expert-panel-synthesis -f q.txt --budget 2  # real run
+critique-flow ui                                      # replay it in the browser
+```
+
+Methods include expert panels, votes, bull/bear debates, red teams, Delphi, pre-mortems, blind peer
+review and multi-framework comparisons. You can run them from the CLI, the browser app, or by
+asking Claude Code, Codex, pi or opencode.
+
+In Claude Code, `/decision <question>` picks a decision style (a council of advisors, a blind
+council, finding the eigenquestion, a pre-mortem...), shapes every agent with your decision
+profile, pauses for you at checkpoints, and says whether an agent may act on the call alone.
+See [The /decision skill](docs/framework/decision-skill.md).
+
+```bash
+critique-flow install-skill          # /decision and decision-flow, for every harness
+critique-flow profile --init         # how you like decisions made
+critique-flow styles                 # the ways of deciding
+```
+
+**→ [Decision flow documentation](docs/framework/README.md)** ·
+[Getting started](docs/framework/getting-started.md) ·
+[Cookbook](docs/framework/cookbook.md) ·
+[Examples](examples/README.md) ·
+[CHANGELOG](CHANGELOG.md)
+
+The rest of this README covers the original `llm-critique` creator-critic tool.
+
 ## 🚀 Features
 
 - **Creator-Critic Architecture**: One model creates, others critique and improve iteratively

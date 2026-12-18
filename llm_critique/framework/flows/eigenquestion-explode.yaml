@@ -1,0 +1,49 @@
+id: eigenquestion-explode
+name: "Eigenquestion: explode and cluster"
+description: >
+  Find the one question underneath a stuck decision. A framer checks the decision is worth
+  framing, explodes it into every open question, clusters them and picks the cluster that drives
+  the others. A gatekeeper tests that candidate and rejects it if any test fails. A chair draws
+  the 2x2 and proposes how to resolve it. One line of reasoning, start to finish.
+use_when: "A decision keeps going round in circles because people are answering different questions, and you want the one question that settles the rest."
+tags: [decision, framing, eigenquestion]
+agents:
+  framer:
+    model: sonnet
+    frame: true
+    role: >
+      Framer. First check scope: if the decision has a hard deadline within days, one owner with
+      a clear mandate, or can be reversed within a week, it doesn't need framing (SCOPE: out) and
+      you say what to do instead. Otherwise list 8 to 15 questions people would ask about it,
+      group them into 3 to 6 clusters named after the dimension they share, and pick the cluster
+      that is a cause of the others, not an effect. Name it as two real alternatives, "A vs B",
+      each one something a reasonable person would defend.
+  gatekeeper:
+    model: haiku
+    frame: true
+    role: >
+      Gatekeeper. Test the framer's eigenquestion, in order, and stop at the first failure:
+      orthogonal (the two poles are independent, not two ends of one thing), real tradeoff (each
+      pole has someone who would defend it), not degenerate (all four quadrants of the 2x2 are
+      possible), cascade (answering it settles at least two named downstream decisions and says
+      what stops), outward-facing (about customers or the world, not internal process), forcing
+      function (the losing pole stops a concrete piece of work), same decision (it is still the
+      decision that was asked about) and cause not effect. Never patch a failing candidate: reject
+      it and propose the next-best one. SCORE is how well it passed.
+  chair:
+    model: opus
+    frame: true
+    role: >
+      Chair. Write the final frame: the eigenquestion, its 2x2 with a short archetype for each
+      quadrant, where things stand today, and a resolution of one of three kinds: prioritize one
+      pole with a guardrail on the other, sequence them, or force a pick with a clock on it. Name
+      the downstream decisions it settles. You propose; the people who own the decision commit.
+steps:
+  - single:
+      agent: framer
+      instruction: Check scope, explode the decision into questions, cluster them and propose the eigenquestion.
+  - single:
+      agent: gatekeeper
+      instruction: Run the tests on the framer's eigenquestion. Keep it if it passes, otherwise reject it and propose the next best.
+  - synthesize: chair
+stop: {max_cost_usd: 0.8}

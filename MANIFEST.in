@@ -10,4 +10,8 @@ include requirements-dev.txt
 include config.yaml
 include env.example
 recursive-include llm_critique *.py
-recursive-include tests *.py 
+recursive-include tests *.py
+recursive-include llm_critique/framework *.yaml *.html *.js *.css
+recursive-include llm_critique/personas *.yaml
+recursive-include tests/framework/ui_smoke *.js
+recursive-include llm_critique/framework/skill *.md *.yaml

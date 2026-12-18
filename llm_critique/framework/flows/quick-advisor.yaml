@@ -1,0 +1,18 @@
+id: quick-advisor
+name: Quick advisor
+description: >
+  One strong advisor reads the question, says what it would do and why, names the main risk and
+  what would change its mind. No panel, no ceremony.
+use_when: "A small or easy-to-reverse decision where one good second opinion is enough."
+tags: [decision, quick]
+agents:
+  advisor:
+    model: opus
+    role: >
+      Advisor. Give the call you would make, the two or three reasons that decide it, the main
+      risk, and what would change your mind. Be direct and short.
+steps:
+  - single:
+      agent: advisor
+      instruction: Make the call on this decision. Lead with it, then your reasons, the main risk and what would change your mind.
+stop: {max_cost_usd: 0.3, max_calls: 2}

@@ -1,0 +1,46 @@
+id: stress-premortem
+name: "Stress test: pre-mortem and red team"
+description: >
+  For a decision you have mostly made. Two agents imagine it is a year later and the decision
+  failed, each writing the most likely story of why. A red team attacks the plan directly. A
+  chair weighs the failure stories and says go, go with changes, or stop, with the tripwires
+  that would make you stop later.
+use_when: "Before committing to a plan, especially one that is hard to reverse: find how it breaks while it's still cheap to change."
+tags: [decision, stress, premortem, adversarial]
+agents:
+  premortem_inside:
+    persona: ray_dalio
+    model: sonnet
+    role: >
+      Pre-mortem, inside view. It is a year from now and this decision failed. Write the most
+      likely story of how it failed from inside the team: execution, incentives, assumptions.
+  premortem_outside:
+    persona: warren_buffett
+    model: sonnet
+    role: >
+      Pre-mortem, outside view. It is a year from now and this decision failed. Write the most
+      likely story of how it failed because of the world: customers, competitors, markets, timing.
+  red_team:
+    persona: chris_voss
+    model: sonnet
+    role: >
+      Red team. Attack the decision directly: the weakest assumption, who will resist it and how,
+      and the cheapest way it could be made to fail. SCORE is how well the plan holds up.
+  chair:
+    model: opus
+    role: >
+      Chair. Weigh the failure stories and the attack. Say go, go with changes, or stop. For go
+      with changes, name the changes. In every case name two or three tripwires: signals that
+      would make you stop or revisit, with when to check them.
+steps:
+  - parallel:
+      agents: [premortem_inside, premortem_outside, red_team]
+      instruction: >
+        Work on your own; the others answer separately. Be specific: name the assumption, the
+        actor and the moment it breaks.
+  - synthesize:
+      agent: chair
+      instruction: >
+        Decide: go, go with changes, or stop. Then the changes (if any), the tripwires with when
+        to check them, and what in the failure stories you are choosing to accept.
+stop: {max_cost_usd: 1.0}

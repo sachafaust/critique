@@ -1,0 +1,24 @@
+id: sdlc-risk-panel
+name: Expert panel, then synthesis (SDLC risk)
+description: >
+  Nine experts analyze SDLC risk from post-quantum crypto and AI cyber capabilities independently
+  and in parallel, then a neutral chair ranks the risks, names what to redesign and records dissent.
+use_when: "A strategic question benefits from several independent expert views combined into one decision."
+tags: [decision, panel, security]
+agents:
+  sima: {persona: caleb_sima, model: opus, role: "Analyze attacker economics, AppSec and where AI changes what breaks."}
+  russinovich: {persona: mark_russinovich, model: opus, role: "Analyze platform, supply chain, build integrity and crypto-agility."}
+  faust: {persona: sacha_faust, model: opus, role: "Analyze as a CISO: rank risks and say what must be redesigned versus hardened."}
+  nadella: {persona: satya_nadella, model: opus, role: "Analyze enterprise adoption, culture and org change needed."}
+  musk: {persona: elon_musk, model: opus, role: "Analyze from first principles: which SDLC steps to delete or rebuild."}
+  andreessen: {persona: mark_andreessen, model: opus, role: "Analyze technology upside: where AI defense beats AI offense."}
+  pichai: {persona: sundar_pichai, model: opus, role: "Analyze large-scale engineering orgs and measured rollout of new practices."}
+  sinek: {persona: simon_sinek, model: opus, role: "Analyze purpose and leadership: why teams resist redesign and how to lead it."}
+  dalio: {persona: ray_dalio, model: opus, role: "Analyze second-order effects and systemic risk over the next cycle."}
+  synthesizer:
+    model: opus
+    role: "Neutral chair. Produce one ranked list of risks and redesign calls from the panel's views, and name the dissent."
+steps:
+  - parallel: [sima, russinovich, faust, nadella, musk, andreessen, pichai, sinek, dalio]
+  - synthesize: synthesizer
+stop: {max_cost_usd: 5.0}

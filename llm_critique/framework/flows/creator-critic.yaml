@@ -1,0 +1,31 @@
+id: creator-critic
+name: Creator and critics
+description: >
+  The original critique workflow as a flow. A creator drafts an answer, expert critics score it,
+  and the creator revises until the critics' average score reaches 0.85 or three rounds pass.
+use_when: "You have something to write or plan and want it drafted, critiqued and improved until it is good enough."
+tags: [writing, review, classic]
+agents:
+  creator:
+    model: sonnet
+    role: Write the best possible answer to the question, then revise it using the critics' feedback.
+  critic_feynman:
+    persona: richard_feynman
+    model: haiku
+    role: Critic. Test whether the answer is clear, correct and free of hand-waving. SCORE is its quality.
+  critic_jobs:
+    persona: steve_jobs
+    model: haiku
+    role: Critic. Judge focus, simplicity and what should be cut. SCORE is its quality.
+steps:
+  - iterate_until:
+      max: 3
+      until: {agents: [critic_feynman, critic_jobs], field: score, aggregate: mean, gte: 0.85}
+      do:
+        - single:
+            agent: creator
+            instruction: Write the answer. If there is earlier feedback, revise your previous draft to address it.
+        - parallel:
+            agents: [critic_feynman, critic_jobs]
+            instruction: Critique the creator's latest draft. List concrete improvements and score it.
+stop: {max_cost_usd: 1.0}

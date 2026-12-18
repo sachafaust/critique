@@ -1,0 +1,7 @@
+# Codex-specific settings. Claude ignores this file.
+interface:
+  display_name: "Decision"
+  short_description: "Decide in a style: council, eigenquestion frame, stress test"
+  default_prompt: "Help me make this decision with a council of advisors"
+policy:
+  allow_implicit_invocation: true

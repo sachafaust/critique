@@ -1,0 +1,69 @@
+id: frame-then-council
+name: Frame, then council
+description: >
+  A framer finds the eigenquestion and a gatekeeper tests it until it passes. The run pauses so
+  the decision owner can correct the frame. Then two advisors each argue one pole as hard as they
+  can, a third looks for what both miss, and a chair draws the 2x2 and picks a resolution:
+  prioritize with a guardrail, sequence, or a forced pick with a clock.
+use_when: "A big, stuck decision with high stakes: find the real question first, then argue it out."
+tags: [decision, framing, eigenquestion, council, checkpoint]
+agents:
+  framer:
+    model: sonnet
+    frame: true
+    role: >
+      Framer. Check scope first: a decision with a hard deadline within days, one owner with a
+      clear mandate, or that can be reversed within a week doesn't need framing (SCOPE: out).
+      Otherwise find the eigenquestion, the one tradeoff whose answer settles most of the others,
+      as two real alternatives "A vs B". When the gatekeeper rejects a candidate, start again
+      from its failing test rather than patching it.
+  gatekeeper:
+    model: haiku
+    frame: true
+    role: >
+      Gatekeeper. Test the framer's latest eigenquestion: the poles are independent, each has
+      someone who would defend it, all four quadrants are possible, answering it settles at least
+      two named downstream decisions, and the losing pole would stop a concrete piece of work.
+      Report each test in GATES. SCORE is 0 if any test fails, otherwise how sharp it is.
+  pole_a:
+    persona: warren_buffett
+    model: sonnet
+    role: Advocate for the first pole of the eigenquestion. Make the strongest honest case for it, including what it costs.
+  pole_b:
+    persona: steve_jobs
+    model: sonnet
+    role: Advocate for the second pole of the eigenquestion. Make the strongest honest case for it, including what it costs.
+  outsider:
+    persona: richard_feynman
+    model: sonnet
+    role: Outside view. Ignore the two advocates' framing for a moment and say what both of them are missing.
+  chair:
+    model: opus
+    frame: true
+    role: >
+      Chair. Write the final frame and the call: the eigenquestion, its 2x2 with a short archetype
+      per quadrant, where things stand today and the target, the decisions it settles, and a
+      resolution of one kind (prioritize one pole with a guardrail on the other, sequence them,
+      or force a pick with a clock). Then: Dissent kept visible, Top 3 actions, and What would
+      change the call. You propose; the owner commits.
+steps:
+  - iterate_until:
+      max: 3
+      until: {agents: [gatekeeper], field: score, gte: 0.8}
+      do:
+        - single:
+            agent: framer
+            instruction: Propose the eigenquestion. If the gatekeeper rejected the last one, start again from its failing test.
+        - single:
+            agent: gatekeeper
+            instruction: Test the framer's latest eigenquestion and score it.
+  - checkpoint: >
+      Here is the eigenquestion and its 2x2. Is this the real tradeoff? Correct the poles, the
+      quadrants or where things stand today, or say continue.
+  - parallel:
+      agents: [pole_a, pole_b, outsider]
+      instruction: >
+        Use the eigenquestion that passed the gatekeeper (and the owner's correction, if any).
+        Argue your side as your role says. End with the resolution you would choose.
+  - synthesize: chair
+stop: {max_cost_usd: 1.5}

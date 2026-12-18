@@ -1,0 +1,31 @@
+id: council
+name: Council with blind peer review
+description: >
+  Three models answer the question on their own, then each one reviews and ranks all three
+  answers without knowing who wrote which. A chair reads the answers, the reviews and the
+  ranking and writes the final decision. Different vendors give genuinely independent views.
+use_when: "You want several models' honest takes on a question, checked by each other before one answer is written."
+tags: [decision, panel, review]
+agents:
+  member_claude:
+    model: sonnet
+    role: Council member, seat 1. Answer the question as well as you can, then judge the others' answers on their merits.
+  member_gpt:
+    model: gpt
+    role: Council member, seat 2. Answer the question as well as you can, then judge the others' answers on their merits.
+  member_gemini:
+    model: gemini-flash
+    role: Council member, seat 3. Answer the question as well as you can, then judge the others' answers on their merits.
+  chair:
+    model: opus
+    role: >
+      Chair of the council. Write the final answer from the members' answers and their peer
+      reviews. Lean on the answers the reviewers ranked highest, keep what the others got right,
+      and say where the members still disagree.
+steps:
+  - parallel:
+      agents: [member_claude, member_gpt, member_gemini]
+      instruction: Give your own complete answer to the question. The other members are answering separately.
+  - peer_review: [member_claude, member_gpt, member_gemini]
+  - synthesize: chair
+stop: {max_cost_usd: 1.0}

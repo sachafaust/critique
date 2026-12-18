@@ -1,0 +1,18 @@
+id: expert-panel-synthesis
+name: Expert panel, then synthesis
+description: >
+  Several experts analyze the question independently and in parallel, then a synthesizer
+  produces one decision and records where the experts disagree.
+use_when: "A strategic question benefits from several independent expert views combined into one decision."
+tags: [decision, panel]
+agents:
+  buffett: {persona: warren_buffett, model: haiku, role: Analyze long-term value and downside risk.}
+  dalio: {persona: ray_dalio, model: haiku, role: Analyze with principles and second-order effects.}
+  andreessen: {persona: mark_andreessen, model: haiku, role: Analyze growth and technology upside.}
+  synthesizer:
+    model: opus
+    role: Neutral chair. Produce one decision from the panel's views and name the dissent.
+steps:
+  - parallel: [buffett, dalio, andreessen]
+  - synthesize: synthesizer
+stop: {max_cost_usd: 1.0}

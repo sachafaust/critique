@@ -1,0 +1,7 @@
+# Codex-specific settings. Claude ignores this file.
+interface:
+  display_name: "Decision flow"
+  short_description: "Multi-perspective decision panels that debate, vote and red-team"
+  default_prompt: "Stress-test this decision with a decision flow"
+policy:
+  allow_implicit_invocation: true

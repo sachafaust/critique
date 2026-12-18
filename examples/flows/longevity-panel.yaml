@@ -1,0 +1,18 @@
+id: longevity-panel
+name: Expert panel, then synthesis (Musk, Sima, Andreessen)
+description: >
+  Three experts analyze the question independently and in parallel, then a neutral
+  synthesizer produces one decision and records where the experts disagree.
+use_when: "A strategic question benefits from several independent expert views combined into one decision."
+tags: [decision, panel]
+agents:
+  musk: {persona: elon_musk, model: opus, role: "Analyze from first principles, engineering feasibility and timelines."}
+  sima: {persona: caleb_sima, model: opus, role: "Analyze risks, failure modes and what has to be true for this to work."}
+  andreessen: {persona: mark_andreessen, model: opus, role: "Analyze growth and technology upside."}
+  synthesizer:
+    model: opus
+    role: Neutral chair. Produce one decision from the panel's views and name the dissent.
+steps:
+  - parallel: [musk, sima, andreessen]
+  - synthesize: synthesizer
+stop: {max_cost_usd: 1.0}
