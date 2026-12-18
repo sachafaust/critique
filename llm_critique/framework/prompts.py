@@ -36,10 +36,12 @@ SCOPE: <in or out>: <why>
 GATES: <test> pass, <test> fail, ... (one entry per test you ran)"""
 
 
-def system_prompt(persona: Optional[Persona], role: str) -> str:
+def system_prompt(persona: Optional[Persona], role: str, profile: str = "") -> str:
     base = persona.system_prompt() if persona else DEFAULT_SYSTEM
     if role:
         base += f"\n\nYour role in this flow: {role}"
+    if profile:
+        base += f"\n\n{profile}"
     return base
 
 
@@ -52,12 +54,15 @@ def user_prompt(
     labels: Optional[Dict[str, str]] = None,
     ranking: bool = False,
     frame: bool = False,
+    owner_notes: Optional[List[str]] = None,
+    delegation: bool = False,
 ) -> str:
     """The user message for one call.
 
     With `labels` ({agent: "Response A"}), those agents' answers are shown under their label
     only, so a reviewer can't tell who wrote which. `ranking` asks for a RANKING line, and
-    `frame` for a decision frame (an eigenquestion and its 2x2).
+    `frame` for a decision frame (an eigenquestion and its 2x2). `owner_notes` are what the
+    decision owner said at checkpoints, and `delegation` asks for a DELEGATION line.
     """
     labels = labels or {}
     parts = [f"Question: {question}"]
@@ -81,6 +86,9 @@ def user_prompt(
             blocks.append(f"### {label}\n{text}")
         heading = "Responses to review" if labels else "Contributions so far"
         parts.append(heading + ":\n\n" + "\n\n".join(blocks))
+    if owner_notes:
+        parts.append("The decision owner said, at a checkpoint (this outranks the agents' views "
+                      "on what they want):\n" + "\n".join(f"- {note}" for note in owner_notes))
     parts.append(f"Task: {instruction}")
     contract = (FRAME_CONTRACT + "\n\n" + OUTPUT_CONTRACT) if frame else OUTPUT_CONTRACT
     if options:
@@ -88,5 +96,9 @@ def user_prompt(
         contract += "\n" + VOTE_CONTRACT
     if ranking:
         contract += "\n" + RANKING_CONTRACT
+    if delegation:
+        from .profile import DELEGATION_CONTRACT
+
+        contract += "\n" + DELEGATION_CONTRACT
     parts.append(contract)
     return "\n\n".join(parts)

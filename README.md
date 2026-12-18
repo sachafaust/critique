@@ -20,7 +20,18 @@ critique-flow ui                                      # replay it in the browser
 
 Methods include expert panels, votes, bull/bear debates, red teams, Delphi, pre-mortems, blind peer
 review and multi-framework comparisons. You can run them from the CLI, the browser app, or by
-asking Claude Code or Codex with the `decision-flow` skill.
+asking Claude Code, Codex, pi or opencode.
+
+In Claude Code, `/decision <question>` picks a decision style (a council of advisors, a blind
+council, finding the eigenquestion, a pre-mortem...), shapes every agent with your decision
+profile, pauses for you at checkpoints, and says whether an agent may act on the call alone.
+See [The /decision skill](docs/framework/decision-skill.md).
+
+```bash
+critique-flow install-skill          # /decision and decision-flow, for every harness
+critique-flow profile --init         # how you like decisions made
+critique-flow styles                 # the ways of deciding
+```
 
 **→ [Decision flow documentation](docs/framework/README.md)** ·
 [Getting started](docs/framework/getting-started.md) ·

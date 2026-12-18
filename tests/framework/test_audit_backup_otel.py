@@ -314,7 +314,9 @@ def test_jsonl_and_madr_exports(capsys, tmp_path):
 
 def test_install_for_every_harness_writes_each_folder_once(tmp_path):
     results = skillpkg.install(skillpkg.expand_targets("all"), scope="project", cwd=tmp_path,
-                               backups=tmp_path / "backups")
+                               backups=tmp_path / "backups", skills=skillpkg.SKILLS)
+    assert (tmp_path / ".claude/skills/decision/SKILL.md").exists()
+    results = [r for r in results if r["skill"] == "decision-flow"]
     by_target = {r["target"]: r for r in results}
     assert by_target["claude"]["mode"] == "copy"
     assert by_target["codex"]["mode"] == "copy"

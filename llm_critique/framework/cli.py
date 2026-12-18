@@ -6,6 +6,8 @@
   critique-flow estimate FLOW              calls, rough cost, models and missing keys
   critique-flow run FLOW -q "question"     run a flow and print the decision record
   critique-flow compare A,B -q "question"  run several flows on one question
+  critique-flow styles                     decision styles (council, frame, stress) and their flows
+  critique-flow profile [--init]           your decision profile, told to every agent
   critique-flow plan FLOW -f q.txt         host mode: the next calls for you to answer
   critique-flow record FLOW -f q.txt       host mode: the decision record from your answers
   critique-flow save FILE                  validate a flow and add it to your library
@@ -21,12 +23,13 @@
   critique-flow install-skill              install the skill (Claude Code, Codex, pi, opencode)
   critique-flow ui                         open the app in a browser
 
-FLOW is a flow id (built-in or in your library) or a path to a .yaml file.
+FLOW is a flow id (built-in or in your library) or a path to a .yaml file. run, estimate, plan
+and record also take --style STYLE instead of FLOW (for example --style frame:debate).
 Add --fake to run any flow offline with the deterministic fake model. Most commands take --json.
 Your flows and run history live under CRITIQUE_HOME (default ~/.critique).
 
 Exit codes: 0 ok, 2 invalid flow or input, 3 stopped by the budget or call limit,
-4 a model's API key is missing, 5 host mode still needs answers.
+4 a model's API key is missing, 5 host mode still needs answers or the owner's input.
 """
 
 from __future__ import annotations
@@ -124,6 +127,35 @@ def _question(args: argparse.Namespace) -> str:
             raise SystemExit(EXIT_INVALID)
     print("Give a question with -q or a file with -f", file=sys.stderr)
     raise SystemExit(EXIT_INVALID)
+
+
+def _active_profile(args):
+    """The decision profile for this command, or None. Exits on a bad profile."""
+    from .profile import ProfileError, load_profile
+
+    try:
+        return load_profile(getattr(args, "profile", None), getattr(args, "home_dir", None))
+    except ProfileError as exc:
+        print(f"Profile problem: {exc}", file=sys.stderr)
+        raise SystemExit(EXIT_INVALID)
+
+
+def _flow_ref(args, profile) -> tuple:
+    """(flow ref, style info or None) from FLOW, --style, or the profile's style for --type."""
+    from .styles import StyleError, pick
+
+    flow, style = getattr(args, "flow", None), getattr(args, "style", None)
+    if flow and style:
+        print("Give a flow or --style, not both", file=sys.stderr)
+        raise SystemExit(EXIT_INVALID)
+    if flow:
+        return flow, None
+    try:
+        info = pick(style, getattr(args, "decision_type", None), profile)
+    except StyleError as exc:
+        print(str(exc).strip("'\""), file=sys.stderr)
+        raise SystemExit(EXIT_INVALID)
+    return info["flow"], info
 
 
 def _agent_models(pairs: Optional[List[str]]) -> Dict[str, str]:
@@ -242,8 +274,22 @@ def _session_args(command: argparse.ArgumentParser) -> None:
     command.add_argument("--label", help="a name for the session, shown in the dashboard")
 
 
-def _flow_args(command: argparse.ArgumentParser, question: bool = True) -> None:
-    command.add_argument("flow", help="flow id or path to a .yaml file")
+def _decision_args(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--style", help="a decision style instead of FLOW (see `styles`)")
+    command.add_argument("--type", dest="decision_type",
+                         help="kind of decision (hiring, strategy...): picks your profile's style")
+    command.add_argument("--profile",
+                         help="decision profile: a name, a .yaml path, or none (default: "
+                              "$CRITIQUE_PROFILE, then HOME/profile.yaml)")
+
+
+def _flow_args(command: argparse.ArgumentParser, question: bool = True,
+               styled: bool = False) -> None:
+    if styled:
+        command.add_argument("flow", nargs="?", help="flow id or path (or use --style)")
+        _decision_args(command)
+    else:
+        command.add_argument("flow", help="flow id or path to a .yaml file")
     if question:
         command.add_argument("-q", "--question")
         command.add_argument("-f", "--file", help="read the question from a file")
@@ -267,7 +313,7 @@ def build_parser() -> argparse.ArgumentParser:
     _flow_args(sub.add_parser("validate", help="validate a flow"), question=False)
 
     est = sub.add_parser("estimate", help="calls, rough cost, models and missing keys")
-    _flow_args(est, question=False)
+    _flow_args(est, question=False, styled=True)
     est.add_argument("--fake", action="store_true", help="estimate with the fake model")
     est.add_argument("--model", help="use this model alias for every agent")
     est.add_argument("--agent-model", action="append", help="agent=model override")
@@ -282,7 +328,7 @@ def build_parser() -> argparse.ArgumentParser:
     for name in ("run", "compare"):
         command = sub.add_parser(name, help=f"{name} flows")
         flow_help = "flow ids or paths, comma separated" if name == "compare" else "flow id or path"
-        command.add_argument("flow", help=flow_help)
+        command.add_argument("flow", help=flow_help, nargs="?" if name == "run" else None)
         command.add_argument("-q", "--question")
         command.add_argument("-f", "--file", help="read the question from a file")
         command.add_argument("--fake", action="store_true", help="use the offline fake model")
@@ -294,18 +340,34 @@ def build_parser() -> argparse.ArgumentParser:
             command.add_argument("--events", help="write the event log to this JSONL file")
             command.add_argument("--no-save", action="store_true",
                                  help="don't save this run to the local history")
+            command.add_argument("--pause", action="store_true",
+                                 help="stop at checkpoints and ask at the terminal")
+            _decision_args(command)
             _session_args(command)
 
     plan = sub.add_parser("plan", help="host mode: the next calls for you to answer")
-    _flow_args(plan)
+    _flow_args(plan, styled=True)
     plan.add_argument("--answers", help="your answers so far (=== call N · agent === blocks)")
 
     rec = sub.add_parser("record", help="host mode: build the decision record from your answers")
-    _flow_args(rec)
+    _flow_args(rec, styled=True)
     rec.add_argument("--answers", required=True, help="your answers to every call")
     rec.add_argument("--no-save", action="store_true",
                      help="don't save this run to the local history")
     _session_args(rec)
+
+    sty = sub.add_parser("styles", help="decision styles and the flows behind them")
+    sty.add_argument("--profile", help="decision profile whose defaults to show")
+    sty.add_argument("--type", dest="decision_type", help="show the style picked for this kind")
+    sty.add_argument("--json", action="store_true", help="print JSON")
+
+    prof = sub.add_parser("profile", help="show your decision profile, or --init a starter")
+    prof.add_argument("--profile", help="a name or .yaml path (default: the active profile)")
+    prof.add_argument("--init", action="store_true", help="write a starter profile to edit")
+    prof.add_argument("--name", default="profile",
+                      help="with --init: HOME/profiles/NAME.yaml instead of HOME/profile.yaml")
+    prof.add_argument("--force", action="store_true", help="with --init: replace an existing one")
+    prof.add_argument("--json", action="store_true", help="print JSON")
 
     save = sub.add_parser("save", help="validate a flow file and add it to your library")
     save.add_argument("file")
@@ -371,7 +433,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("schema", help="the flow schema, primitives, personas and models").add_argument(
         "--json", action="store_true", help="print JSON (always JSON; kept for symmetry)")
 
-    skill = sub.add_parser("install-skill", help="install the decision-flow skill")
+    skill = sub.add_parser("install-skill", help="install the /decision and decision-flow skills")
+    skill.add_argument("--skill", choices=["decision", "decision-flow", "all"], default="all",
+                       help="which skill (default: both)")
     skill.add_argument("--target", choices=["claude", "codex", "pi", "opencode", "both", "all"],
                        default="all",
                        help="which harness (default all; Claude Code is the primary one)")
@@ -436,7 +500,8 @@ def _cmd_validate(args, store, registry, personas) -> int:
 
 
 def _cmd_estimate(args, store, registry, personas) -> int:
-    flow = _load(store, args.flow, registry, personas, as_json=args.json)
+    ref, style = _flow_ref(args, _active_profile(args))
+    flow = _load(store, ref, registry, personas, as_json=args.json)
     override = "fake" if args.fake else args.model
     try:
         info = estimate(flow, registry, override, _agent_models(args.agent_model))
@@ -444,6 +509,7 @@ def _cmd_estimate(args, store, registry, personas) -> int:
         print(str(exc).strip("'\""), file=sys.stderr)
         return EXIT_INVALID
     info["flow"] = flow.spec.id
+    info["style"] = style["style"] if style else None
     info["budget_usd"] = args.budget if args.budget is not None else info["cap_usd"]
     info["sends_question_to"] = sorted({
         {"claude_code": "anthropic", "codex": "openai"}.get(p, p)
@@ -487,10 +553,27 @@ def _cmd_suggest(args, store, registry, personas) -> int:
     return 0
 
 
+def _ask_at_terminal(info: Dict[str, Any]):
+    print(f"\n— Checkpoint {info['checkpoint_index']}: {info['prompt']}", file=sys.stderr)
+    frame = info.get("frame") or {}
+    if frame.get("question"):
+        print(f"  Eigenquestion: {frame['question']}", file=sys.stderr)
+    for pos in info.get("positions") or []:
+        if pos.get("recommendation"):
+            print(f"  {pos['agent']}: {pos['recommendation']}", file=sys.stderr)
+    try:
+        said = input("Your steer (Enter to continue): ")
+    except EOFError:
+        said = ""
+    return said, "ask"
+
+
 def _cmd_run(args, store, registry, personas, runs) -> int:
     question = _question(args)
     override = "fake" if args.fake else args.model
-    flow = _load(store, args.flow, registry, personas)
+    profile = _active_profile(args)
+    ref, style = _flow_ref(args, profile)
+    flow = _load(store, ref, registry, personas)
     agent_models = _agent_models(args.agent_model)
     try:
         info = estimate(flow, registry, override, agent_models)
@@ -502,15 +585,23 @@ def _cmd_run(args, store, registry, personas, runs) -> int:
               + ". Set them in the environment or a keys file (see `doctor`), install and sign in "
               "to the claude or codex command, or use --fake or host mode.", file=sys.stderr)
         return EXIT_MISSING_KEY
+    handler = None
+    if args.pause and sys.stdin.isatty():
+        async def handler(info):  # noqa: E306
+            return _ask_at_terminal(info)
     result = run_flow_sync(
         flow, question, registry, personas,
         model_override=override,
         agent_models=agent_models,
         max_cost_usd=args.budget,
         on_event=None if args.json else _print_event,
+        profile=profile,
+        checkpoint_handler=handler,
     )
+    if style:
+        result.record.style = style["style"]
     if not args.no_save:
-        _save_run(runs, store, args.flow, question, result, "cli", override == "fake", False,
+        _save_run(runs, store, ref, question, result, "cli", override == "fake", False,
                   session=_session(args), registry=registry)
     if args.events:
         with open(args.events, "w", encoding="utf-8") as handle:
@@ -547,6 +638,17 @@ def _print_plan(plan: Dict[str, Any]) -> None:
     if plan["status"] == "complete":
         print(f"All {plan['answered']} calls are answered. Run `record` for the decision.")
         return
+    if plan["status"] == "needs_input":
+        info = plan["checkpoint"]
+        print(f"Checkpoint {info['checkpoint_index']}: ask the decision owner.")
+        print(plan["how_to_answer"])
+        print(f"\n{info['prompt']}")
+        frame = info.get("frame") or {}
+        if frame.get("question"):
+            print(f"Eigenquestion: {frame['question']}")
+        for pos in info.get("positions") or []:
+            print(f"- {pos['agent']}: {pos.get('recommendation') or '(no recommendation)'}")
+        return
     print(f"{len(plan['calls'])} call(s) to answer next ({plan['answered']} answered so far).")
     print(plan["how_to_answer"])
     for call in plan["calls"]:
@@ -555,16 +657,19 @@ def _print_plan(plan: Dict[str, Any]) -> None:
 
 
 def _cmd_host(args, store, registry, personas, runs) -> int:
-    from .host import AnswerError, load_answers, plan_calls, record_from_answers
+    from .host import AnswerError, load_host_file, plan_calls, record_from_answers
 
     question = _question(args)
-    flow = _load(store, args.flow, registry, personas, as_json=args.json)
+    profile = _active_profile(args)
+    ref, style = _flow_ref(args, profile)
+    flow = _load(store, ref, registry, personas, as_json=args.json)
     try:
-        answers = load_answers(args.answers)
+        answers, inputs = load_host_file(args.answers)
         if args.command == "plan":
-            outcome = plan_calls(flow, question, registry, personas, answers)
+            outcome = plan_calls(flow, question, registry, personas, answers, profile, inputs)
         else:
-            outcome = record_from_answers(flow, question, registry, personas, answers)
+            outcome = record_from_answers(flow, question, registry, personas, answers, profile,
+                                          inputs)
     except AnswerError as exc:
         if args.json:
             _emit({"status": "error", "error": str(exc)})
@@ -572,17 +677,23 @@ def _cmd_host(args, store, registry, personas, runs) -> int:
             print(f"Answers problem: {exc}", file=sys.stderr)
         return EXIT_INVALID
     if isinstance(outcome, dict):
+        if style:
+            outcome["style"] = style["style"]
+            outcome["style_chosen_by"] = style["chosen_by"]
         if args.json:
             _emit(outcome)
         else:
             _print_plan(outcome)
         if args.command == "record" and outcome["status"] != "complete":
-            print("Some calls still need answers; nothing was recorded.", file=sys.stderr)
+            print("Some calls or a checkpoint still need answers; nothing was recorded.",
+                  file=sys.stderr)
             return EXIT_NEEDS_ANSWERS
         return 0
     saved = None
+    if style:
+        outcome.record.style = style["style"]
     if not args.no_save:
-        saved = _save_run(runs, store, args.flow, question, outcome, "skill-host", False, args.json,
+        saved = _save_run(runs, store, ref, question, outcome, "skill-host", False, args.json,
                           session=_session(args), registry=registry)
     if args.json:
         data = json.loads(outcome.record.model_dump_json())
@@ -741,17 +852,24 @@ def schema_report(registry: ModelRegistry, personas: PersonaLibrary) -> Dict[str
 def _cmd_install_skill(args) -> int:
     from . import skillpkg
 
+    skills = skillpkg.expand_skills(args.skill)
     if args.zip:
-        path = skillpkg.make_zip(args.zip)
+        zip_dir = args.zip
+        if len(skills) > 1 and str(zip_dir).lower().endswith(".zip"):
+            zip_dir = str(Path(zip_dir).parent)  # one zip per skill: claude.ai takes one at a time
+        ordered = sorted(skills, key=lambda name: name != "decision-flow")
+        paths = [skillpkg.make_zip(zip_dir, skill) for skill in ordered]
         if args.json:
-            _emit({"zip": str(path)})
+            _emit({"zip": str(paths[0]), "zips": [str(p) for p in paths]})
         else:
-            print(f"Built {path}. Upload it on claude.ai under Settings > Capabilities > Skills.")
-            print("There it runs in host mode unless provider calls are allowed.")
+            for path in paths:
+                print(f"Built {path}.")
+            print("Upload each on claude.ai under Settings > Capabilities > Skills.")
+            print("There they run in host mode unless provider calls are allowed.")
         return 0
     targets = skillpkg.expand_targets(args.target)
     results = skillpkg.install(targets, scope=args.scope, link=args.link, dest_override=args.dest,
-                               dry_run=args.dry_run)
+                               dry_run=args.dry_run, skills=skills)
     if args.json:
         _emit(results)
         return 0
@@ -763,19 +881,78 @@ def _cmd_install_skill(args) -> int:
         if item.get("shared_with"):
             print(f"{item['target']}: shares {item['path']} with {item['shared_with']}")
             continue
-        print(f"{verb} the decision-flow skill for {item['target']} at {item['path']}")
+        print(f"{verb} the {item['skill']} skill for {item['target']} at {item['path']}")
         if item["backup"]:
             print(f"  the previous copy is in {item['backup']}")
     if "claude" in targets:
-        print("Claude Code: start a new session and type /decision-flow, or ask for a decision.")
+        print("Claude Code: start a new session and type /decision (or /decision-flow to build "
+              "flows).")
     if "codex" in targets:
-        print("Codex: restart it and check /skills, then use $decision-flow. If it doesn't show,")
+        print("Codex: restart it and check /skills, then use $decision. If it doesn't show,")
         print("  run again with --target codex --dest ~/.codex/skills.")
         print("  Engine mode in Codex needs network access approved for the command.")
     if "pi" in targets:
         print("pi: start a new session; the skill loads from the .agents/skills folder.")
     if "opencode" in targets:
         print("opencode: restart it; the skill shows in its skill tool.")
+    return 0
+
+
+def _cmd_styles(args) -> int:
+    from . import styles
+
+    profile = _active_profile(args)
+    rows = styles.listing(profile)
+    picked = styles.pick(None, args.decision_type, profile) if args.decision_type else None
+    if args.json:
+        _emit({"styles": rows, "stages": styles.STAGES,
+               "profile": profile.summary() if profile else None, "picked": picked})
+        return 0
+    for row in rows:
+        mark = " (default)" if row["default"] else ""
+        print(f"{row['style']:<20} {row['flow']:<24} {' > '.join(row['stages'])}{mark}")
+        print(f"  {row['summary']}")
+        if row["variants"]:
+            print("  variants: " + ", ".join(row["variants"]))
+        if row["default_for"]:
+            print("  your profile uses it for: " + ", ".join(row["default_for"]))
+    if picked:
+        print(f"\nFor '{args.decision_type}': {picked['style']} ({picked['chosen_by']})")
+    return 0
+
+
+def _cmd_profile(args) -> int:
+    from .profile import ProfileError, resolve_path, write_starter
+
+    if args.init:
+        try:
+            path = write_starter(args.home_dir, args.name, args.force)
+        except ProfileError as exc:
+            print(str(exc), file=sys.stderr)
+            return EXIT_INVALID
+        if args.json:
+            _emit({"written": str(path)})
+        else:
+            print(f"Wrote a starter profile to {path}. Edit it; every run reads it from now on.")
+        return 0
+    profile = _active_profile(args)
+    if profile is None:
+        try:
+            looked = resolve_path(args.profile, args.home_dir)
+        except ProfileError:
+            looked = None
+        if args.json:
+            _emit({"profile": None, "path": str(looked) if looked else None})
+        else:
+            print("No decision profile. `critique-flow profile --init` writes one to edit.")
+        return 0
+    if args.json:
+        _emit({"profile": profile.summary(), "path": profile.source,
+               "data": profile.model_dump(), "short_block": profile.block(False),
+               "full_block": profile.block(True)})
+        return 0
+    print(f"{profile.name} ({profile.fingerprint()}) from {profile.source}\n")
+    print(profile.block(True))
     return 0
 
 
@@ -979,14 +1156,26 @@ def _cmd_backup(args, runs: RunStore, store: FlowStore) -> int:
     return 0
 
 
+def personas_for(home: Path) -> PersonaLibrary:
+    """The built-in personas plus your own in HOME/personas (yours win on a name clash)."""
+    from .personas import DEFAULT_PERSONAS_DIR
+
+    return PersonaLibrary(directories=[DEFAULT_PERSONAS_DIR, home / "personas"])
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "install-skill":
         return _cmd_install_skill(args)
+    home = critique_home(args.home)
+    args.home_dir = home
+    if args.command == "styles":
+        return _cmd_styles(args)
+    if args.command == "profile":
+        return _cmd_profile(args)
     registry = ModelRegistry.load(args.models)
     keys_report = load_keys([m.api_key_env for m in registry.all() if m.api_key_env])
-    personas = PersonaLibrary()
-    home = critique_home(args.home)
+    personas = personas_for(home)
     store = FlowStore(args.flows_dir or home / "flows")
     runs = RunStore(home)
 

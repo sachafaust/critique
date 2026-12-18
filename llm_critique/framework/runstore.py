@@ -69,6 +69,10 @@ def _summary(data: Dict[str, Any]) -> Dict[str, Any]:
         "session": data.get("session") or {},
         "decision": _decision_view(data),
         "eigenquestion_present": bool((record.get("frame") or {}).get("question")),
+        "style": record.get("style"),
+        "profile": (record.get("profile") or {}).get("name"),
+        "delegation": (record.get("delegation") or {}).get("level"),
+        "checkpoints": len(record.get("checkpoints") or []),
     }
 
 
@@ -389,6 +393,7 @@ class RunStore:
         by_flow: Dict[str, Dict[str, Any]] = {}
         by_model: Dict[str, Dict[str, Any]] = {}
         by_agent: Dict[str, Dict[str, Any]] = {}
+        by_style: Dict[str, Dict[str, Any]] = {}
         totals = {"runs": 0, "real_runs": 0, "calls": 0, "cost_usd": 0.0, "errors": 0}
         for summary in self.list(limit=10_000):
             if not include_rehearsals and summary["rehearsal"]:
@@ -423,6 +428,18 @@ class RunStore:
             if result in ("right", "partly", "wrong"):
                 flow["judged"] += 1
                 flow["right_points"] += {"right": 1.0, "partly": 0.5, "wrong": 0.0}[result]
+            if record.get("style"):
+                style = by_style.setdefault(
+                    record["style"], {"runs": 0, "cost_usd": 0.0, "accepted": 0, "judged": 0,
+                                      "right_points": 0.0, "confidence": []})
+                style["runs"] += 1
+                style["cost_usd"] += record.get("cost_usd") or 0.0
+                if record.get("confidence") is not None:
+                    style["confidence"].append(record["confidence"])
+                style["accepted"] += 1 if decision.get("status") == "accepted" else 0
+                if result in ("right", "partly", "wrong"):
+                    style["judged"] += 1
+                    style["right_points"] += {"right": 1.0, "partly": 0.5, "wrong": 0.0}[result]
             contributions = record.get("contributions", [])
             final_rec = (record.get("recommendation") or "").strip().lower()
             for c in contributions:
@@ -466,6 +483,11 @@ class RunStore:
             flow["right_rate"] = round(points / flow["judged"], 3) if flow["judged"] else None
             flow["avg_duration_ms"] = round(flow["duration_ms"] / flow["runs"], 1)
             flow["cost_usd"] = round(flow["cost_usd"], 6)
+        for style in by_style.values():
+            style["avg_confidence"] = mean(style.pop("confidence"))
+            points = style.pop("right_points")
+            style["right_rate"] = round(points / style["judged"], 3) if style["judged"] else None
+            style["cost_usd"] = round(style["cost_usd"], 6)
         for model in by_model.values():
             model["avg_latency_ms"] = round(model["duration_ms"] / model["calls"], 1)
             model["format_rate"] = round(model["format_ok"] / model["calls"], 3)
@@ -477,7 +499,8 @@ class RunStore:
             agent["format_rate"] = round(agent["format_ok"] / agent["calls"], 3)
             agent["cost_usd"] = round(agent["cost_usd"], 6)
         totals["cost_usd"] = round(totals["cost_usd"], 6)
-        return {"totals": totals, "by_flow": by_flow, "by_model": by_model, "by_agent": by_agent}
+        return {"totals": totals, "by_flow": by_flow, "by_model": by_model, "by_agent": by_agent,
+                "by_style": by_style}
 
 
 def _actor(session: Optional[Dict[str, Any]], source: str) -> Dict[str, Any]:

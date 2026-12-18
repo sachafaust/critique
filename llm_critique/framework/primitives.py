@@ -84,7 +84,8 @@ async def run_steps(ctx: "RunContext", steps: List[ParsedStep]) -> None:
 async def run_step(ctx: "RunContext", step: ParsedStep) -> None:
     definition = REGISTRY[step.primitive]
     ctx.emit("step_started", step=step.path, primitive=step.primitive)
-    ctx.state.last_primitive = step.primitive
+    if step.primitive != "checkpoint":  # a pause doesn't change how the decision is read
+        ctx.state.last_primitive = step.primitive
     await definition.run(ctx, step)
     ctx.emit("step_completed", step=step.path, primitive=step.primitive)
 
@@ -477,3 +478,27 @@ async def _iterate(ctx: "RunContext", step: ParsedStep) -> None:
     else:
         ctx.state.loop_outcome = f"stopped at the {args.max}-iteration limit without converging"
     ctx.state.iteration = outer
+
+
+# ── checkpoint ────────────────────────────────────────────────────────────────
+
+
+class CheckpointArgs(Args):
+    prompt: str = Field(
+        default="Here is where the agents stand. Steer the rest of the run, or say continue.",
+        json_schema_extra=_kind("text"),
+    )
+
+
+@primitive(
+    "checkpoint",
+    "Pause for the decision owner between stages. In host mode the skill shows them where things "
+    "stand and their answer goes to every later agent; elsewhere the run carries on by itself.",
+    CheckpointArgs,
+    agent_refs=lambda a: [],
+    estimate_calls=lambda a, c: 0,
+    shorthand="prompt",
+)
+async def _checkpoint(ctx: "RunContext", step: ParsedStep) -> None:
+    args: CheckpointArgs = step.args  # type: ignore[assignment]
+    await ctx.checkpoint(step, args.prompt)

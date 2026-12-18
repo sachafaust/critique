@@ -113,6 +113,10 @@ def test_install_both_targets_then_reinstall_backs_up(tmp_path, capsys):
     code, out, _ = _run_cli(capsys, "install-skill", "--json")
     assert code == 0
     results = json.loads(out)
+    assert {r["skill"] for r in results} == {"decision", "decision-flow"}
+    assert (tmp_path / "user/.claude/skills/decision/SKILL.md").exists()
+    assert (tmp_path / "user/.claude/skills/decision/references/flows/frame-then-council.yaml").exists()
+    results = [r for r in results if r["skill"] == "decision-flow"]
     paths = {r["target"]: Path(r["path"]) for r in results}
     assert paths["claude"] == tmp_path / "user/.claude/skills/decision-flow"
     assert paths["codex"] == tmp_path / "user/.agents/skills/decision-flow"
@@ -129,16 +133,16 @@ def test_install_both_targets_then_reinstall_backs_up(tmp_path, capsys):
         assert "panel-vote" in [f["id"] for f in json.loads(done.stdout)["flows"]]
 
     code, out, _ = _run_cli(capsys, "install-skill", "--target", "claude", "--json")
-    backup = Path(json.loads(out)[0]["backup"])
-    assert (backup / "SKILL.md").exists()
+    backups = [Path(r["backup"]) for r in json.loads(out)]
+    assert all((backup / "SKILL.md").exists() for backup in backups)
     # Backups stay out of the skills folder, so the old copy isn't loaded as a second skill.
-    assert sorted(p.name for p in paths["claude"].parent.iterdir()) == ["decision-flow"]
+    assert sorted(p.name for p in paths["claude"].parent.iterdir()) == ["decision", "decision-flow"]
 
 
 def test_install_project_scope_link_and_dest(tmp_path, capsys, monkeypatch):
     monkeypatch.chdir(tmp_path)
     code, out, _ = _run_cli(capsys, "install-skill", "--target", "codex", "--scope", "project",
-                            "--link", "--json")
+                            "--link", "--skill", "decision-flow", "--json")
     path = Path(json.loads(out)[0]["path"])
     assert path == tmp_path / ".agents/skills/decision-flow"
     assert path.is_symlink() and path.resolve() == SKILL.resolve()
@@ -175,11 +179,14 @@ def test_host_mode_completes_every_builtin_flow(env, flow_id):
     registry, personas, store = env
     raw, _ = store.load_raw(flow_id)
     flow = validate_flow(raw, registry, personas).flow
-    answers = {}
+    answers, inputs = {}, {}
     for _ in range(60):
-        plan = plan_calls(flow, QUESTION, registry, personas, answers)
+        plan = plan_calls(flow, QUESTION, registry, personas, answers, inputs=inputs)
         if plan["status"] == "complete":
             break
+        if plan["status"] == "needs_input":
+            inputs[plan["checkpoint"]["checkpoint_index"]] = "continue"
+            continue
         assert plan["calls"], plan
         indexes = [c["call_index"] for c in plan["calls"]]
         assert indexes == list(range(len(answers) + 1, len(answers) + 1 + len(indexes)))
@@ -189,9 +196,10 @@ def test_host_mode_completes_every_builtin_flow(env, flow_id):
             answers[call["call_index"]] = {"agent": call["agent"], "text": _answer(call)}
     else:
         pytest.fail("host mode did not finish")
-    result = record_from_answers(flow, QUESTION, registry, personas, answers)
+    result = record_from_answers(flow, QUESTION, registry, personas, answers, inputs=inputs)
     record = result.record
     assert record.mode == "host"
+    assert len(record.checkpoints) == len(inputs)
     assert record.calls == len(answers) and record.cost_usd == 0
     assert record.recommendation and "host mode" in record.decided_by
     assert record.stop_reason.startswith("completed")

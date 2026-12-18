@@ -20,6 +20,8 @@ critique-flow [--home HOME] [--flows-dir DIR] [--models MODELS.yaml] <command> �
 | `list` | `--json` | Flows, personas, models (and whether each is ready) and primitives. |
 | `suggest` | `-q Q` \| `-f FILE`, `-n N`, `--json` | The flows that fit a question best, each with a reason, call count and rough cost. |
 | `schema` | `--json` | The flow JSON schema, primitives, personas and models. Use it when drafting flows. |
+| `styles` | `--profile P`, `--type KIND`, `--json` | The decision styles, the flow behind each, and which one your profile picks for a kind of decision. See [/decision](decision-skill.md#styles). |
+| `profile` | `--profile P`, `--init`, `--name NAME`, `--force`, `--json` | Shows the active decision profile and its fingerprint, or writes a starter to edit. |
 | `doctor` | `--json` | Python, data folder, how each model would run (login, key, or missing), keys files read (names only), skill install, `engine_ready`. |
 
 ## Checking and running
@@ -28,7 +30,7 @@ critique-flow [--home HOME] [--flows-dir DIR] [--models MODELS.yaml] <command> �
 | --- | --- | --- |
 | `validate FLOW` | `--json` | Problems with their paths, plus an estimate when it's valid. |
 | `estimate FLOW` | `--fake`, `--model M`, `--agent-model a=m`, `--budget USD`, `--json` | Min/max calls, rough cost, cap, models, providers, routes, missing keys, and `sends_question_to`. |
-| `run FLOW` | `-q` \| `-f`, `--fake`, `--model M`, `--agent-model a=m` (repeatable), `--budget USD`, `--events FILE.jsonl`, `--no-save`, `--json` | Runs the flow, prints the decision record and saves it to history. |
+| `run FLOW` | `-q` \| `-f`, `--fake`, `--model M`, `--agent-model a=m` (repeatable), `--budget USD`, `--events FILE.jsonl`, `--no-save`, `--pause`, `--json` | Runs the flow, prints the decision record and saves it to history. `--pause` stops at checkpoints and asks at the terminal. |
 | `compare A,B,…` | `-q` \| `-f`, `--fake`, `--model M`, `--json` | Runs several flows one after another on the same question and lines up their records. It doesn't synthesize them; see [multi-framework](cookbook.md#multi-framework-comparison-with-a-meta-chair). |
 
 ## Host mode
@@ -38,7 +40,19 @@ critique-flow [--home HOME] [--flows-dir DIR] [--models MODELS.yaml] <command> �
 | `plan FLOW` | `-q` \| `-f`, `--answers FILE`, `--json` | The next calls for you to answer as each agent (system prompt and prompt). Exit 5 while answers are still needed. |
 | `record FLOW` | `-q` \| `-f`, `--answers FILE`, `--no-save`, `--json` | Builds the decision record from your answers, with the same tallies and loop thresholds as a real run. |
 
-Answers file format: one block per call, headed `=== call N · agent ===`.
+Answers file format: one block per call, headed `=== call N · agent ===`, and one per checkpoint
+the owner answered, headed `=== checkpoint N ===`. `plan` returns `needs_input` (exit 5) at a
+checkpoint that has no answer yet.
+
+## Styles and profiles
+
+`run`, `estimate`, `plan` and `record` also take:
+
+| Option | Meaning |
+| --- | --- |
+| `--style STYLE` | A decision style (`council`, `frame:debate`...) in place of `FLOW`. |
+| `--type KIND` | The kind of decision (strategy, hiring...); with no `--style`, picks your profile's style for it. |
+| `--profile P` | A profile name, a `.yaml` path, or `none`. Default: `$CRITIQUE_PROFILE`, then `HOME/profile.yaml`. |
 
 ## Library and history
 
@@ -54,7 +68,7 @@ Answers file format: one block per call, headed `=== call N · agent ===`.
 | `otel [RUN…]` | `--all`, `--endpoint URL`, `--out FILE`, `--content`, `--no-rehearsals` | Export runs as OpenTelemetry traces (OTLP/JSON). |
 | `export` | `--out`, `--format zip\|jsonl\|jsonl-full\|madr`, `--since`, `--no-rehearsals`, `--json` | Back up runs, the audit log and your flows. |
 | `import FILE` | `--dry-run`, `--json` | Restore a backup; adds what's missing, never overwrites. |
-| `install-skill` | `--target claude\|codex\|pi\|opencode\|both\|all` (default all), `--scope user\|project`, `--link`, `--dest DIR`, `--zip DIR`, `--dry-run`, `--json` | Installs the decision-flow skill. See [Skill](skill.md). |
+| `install-skill` | `--skill decision\|decision-flow\|all` (default all), `--target claude\|codex\|pi\|opencode\|both\|all` (default all), `--scope user\|project`, `--link`, `--dest DIR`, `--zip DIR`, `--dry-run`, `--json` | Installs the `/decision` and decision-flow skills. See [Skill](skill.md). |
 
 ## Exit codes
 
@@ -71,6 +85,7 @@ Answers file format: one block per call, headed `=== call N · agent ===`.
 | Variable | Meaning |
 | --- | --- |
 | `CRITIQUE_HOME` | Data folder (default `~/.critique`). |
+| `CRITIQUE_PROFILE` | The decision profile to use: a name in `HOME/profiles/`, a path, or `none`. |
 | `CRITIQUE_ROUTE` | `account` (default), `key`, or `off`. See [Models](models-and-accounts.md). |
 | `CRITIQUE_CLAUDE_BIN`, `CRITIQUE_CODEX_BIN` | Paths to `claude` / `codex`. |
 | `CRITIQUE_CLI_TIMEOUT` | Seconds per login call (default 600). |

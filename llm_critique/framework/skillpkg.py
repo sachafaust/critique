@@ -1,5 +1,7 @@
-"""Install the decision-flow skill for Claude Code, Codex, pi and opencode, or build a zip for
-claude.ai.
+"""Install the skills for Claude Code, Codex, pi and opencode, or build zips for claude.ai.
+
+Two skills ship: decision (the /decision command: pick a style, run it, get the call) and
+decision-flow (build, edit, compare and run flows directly). Both are installed by default.
 
 All four read the open Agent Skills format: a folder with SKILL.md. The packaged folder only
 uses frontmatter fields every surface accepts, and Codex's own settings live in
@@ -30,6 +32,17 @@ from .spec import BUILTIN_FLOWS_DIR
 
 SKILL_NAME = "decision-flow"
 SKILL_SOURCE = Path(__file__).resolve().parent / "skill" / SKILL_NAME
+SKILLS = ["decision", "decision-flow"]
+SKILL_SOURCES = {name: Path(__file__).resolve().parent / "skill" / name for name in SKILLS}
+
+
+def expand_skills(choice: Optional[str]) -> List[str]:
+    """decision | decision-flow | all (the default)."""
+    if choice in (None, "all"):
+        return list(SKILLS)
+    if choice not in SKILL_SOURCES:
+        raise ValueError(f"unknown skill {choice!r}; choose from {', '.join(SKILLS)}, all")
+    return [choice]
 
 # Where each tool looks for user-level and project-level skills.
 TARGETS: Dict[str, Dict[str, str]] = {
@@ -55,10 +68,11 @@ def expand_targets(choice: str) -> List[str]:
     return [choice]
 
 
-def destination(target: str, scope: str, cwd: Optional[Path] = None) -> Path:
+def destination(target: str, scope: str, cwd: Optional[Path] = None,
+                skill: str = SKILL_NAME) -> Path:
     base = TARGETS[target][scope]
     path = Path(base).expanduser() if scope == "user" else (cwd or Path.cwd()) / base
-    return path / SKILL_NAME
+    return path / skill
 
 
 def personas_markdown(personas: Optional[PersonaLibrary] = None) -> str:
@@ -89,13 +103,14 @@ def launcher_script() -> str:
     )
 
 
-def build(dest: Path, launcher: bool = True) -> List[str]:
+def build(dest: Path, launcher: bool = True, skill: str = SKILL_NAME) -> List[str]:
     """Write a complete copy of the skill into dest (which must not exist). Returns the files.
 
     The launcher is only written for installs on this machine, never into the claude.ai zip,
     because it holds local paths.
     """
-    shutil.copytree(SKILL_SOURCE, dest, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+    shutil.copytree(SKILL_SOURCES[skill], dest,
+                    ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     flows_dir = dest / "references" / "flows"
     flows_dir.mkdir(parents=True, exist_ok=True)
     for path in sorted(BUILTIN_FLOWS_DIR.glob("*.yaml")):
@@ -135,6 +150,7 @@ def install(
     backups: Optional[Path] = None,
     cwd: Optional[Path] = None,
     dry_run: bool = False,
+    skills: Optional[List[str]] = None,
 ) -> List[Dict[str, Optional[str]]]:
     """Copy (or symlink) the skill into each target. An existing copy is moved to backups first.
 
@@ -144,54 +160,56 @@ def install(
 
     backups = backups or critique_home() / "skill-backups"
     results = []
-    written: Dict[str, str] = {}  # path -> the target that wrote it
-    for target in targets:
-        dest = (
-            Path(dest_override).expanduser() / SKILL_NAME
-            if dest_override
-            else destination(target, scope, cwd)
-        )
-        item: Dict[str, Optional[str]] = {
-            "target": target, "path": str(dest), "mode": "link" if link else "copy",
-            "backup": None, "shared_with": None, "covered_by": None,
-        }
-        covering = [t for t in ALSO_READS.get(target, []) if t in targets and t != target]
-        if not dest_override and covering:
-            # opencode reads the claude and agents folders too; a second copy would duplicate.
-            item.update(covered_by=covering[0], path=str(destination(covering[0], scope, cwd)),
-                        mode="covered")
+    for skill in skills or [SKILL_NAME]:
+        written: Dict[str, str] = {}  # path -> the target that wrote it
+        for target in targets:
+            dest = (
+                Path(dest_override).expanduser() / skill
+                if dest_override
+                else destination(target, scope, cwd, skill)
+            )
+            item: Dict[str, Optional[str]] = {
+                "skill": skill, "target": target, "path": str(dest),
+                "mode": "link" if link else "copy",
+                "backup": None, "shared_with": None, "covered_by": None,
+            }
+            covering = [t for t in ALSO_READS.get(target, []) if t in targets and t != target]
+            if not dest_override and covering:
+                # opencode reads the claude and agents folders too; a second copy would duplicate.
+                item.update(covered_by=covering[0],
+                            path=str(destination(covering[0], scope, cwd, skill)), mode="covered")
+                results.append(item)
+                continue
+            if str(dest) in written:
+                item.update(shared_with=written[str(dest)], mode="shared")
+                results.append(item)
+                continue
+            written[str(dest)] = target
+            if not dry_run:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                backup = _backup(dest, backups)
+                item["backup"] = str(backup) if backup else None
+                if link:
+                    dest.symlink_to(SKILL_SOURCES[skill], target_is_directory=True)
+                else:
+                    build(dest, skill=skill)
             results.append(item)
-            continue
-        if str(dest) in written:
-            item.update(shared_with=written[str(dest)], mode="shared")
-            results.append(item)
-            continue
-        written[str(dest)] = target
-        if not dry_run:
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            backup = _backup(dest, backups)
-            item["backup"] = str(backup) if backup else None
-            if link:
-                dest.symlink_to(SKILL_SOURCE, target_is_directory=True)
-            else:
-                build(dest)
-        results.append(item)
     return results
 
 
-def make_zip(path: Union[str, Path]) -> Path:
-    """A zip with decision-flow/ at its root, for uploading as a custom skill on claude.ai."""
+def make_zip(path: Union[str, Path], skill: str = SKILL_NAME) -> Path:
+    """A zip with the skill's folder at its root, for uploading as a custom skill on claude.ai."""
     import tempfile
 
     out = Path(path).expanduser()
     if out.is_dir() or out.suffix.lower() != ".zip":
-        out = out / f"{SKILL_NAME}.zip"
+        out = out / f"{skill}.zip"
     out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
-        folder = Path(tmp) / SKILL_NAME
-        build(folder, launcher=False)
+        folder = Path(tmp) / skill
+        build(folder, launcher=False, skill=skill)
         with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
             for file in sorted(folder.rglob("*")):
                 if file.is_file():
-                    archive.write(file, Path(SKILL_NAME) / file.relative_to(folder))
+                    archive.write(file, Path(skill) / file.relative_to(folder))
     return out

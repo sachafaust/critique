@@ -7,7 +7,7 @@ import contextvars
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 from .models import ModelRegistry
 from .personas import PersonaLibrary
@@ -15,6 +15,7 @@ from .primitives import ParsedStep, run_steps
 from .prompts import system_prompt, user_prompt
 from .providers import Provider, default_providers
 from .record import (
+    Checkpoint,
     Contribution,
     DecisionRecord,
     Event,
@@ -28,7 +29,40 @@ from .record import (
     parse_structured,
     utc_now,
 )
+from .profile import parse_delegation
 from .spec import LoadedFlow
+
+# A checkpoint handler gets the pause's details and returns (what the owner said, mode). It may
+# raise AwaitingAnswers (host mode, when the owner hasn't answered yet).
+CheckpointHandler = Callable[[Dict[str, Any]], Awaitable[Tuple[str, str]]]
+CONTINUE_WORDS = {"", "continue", "go", "go on", "ok", "okay", "yes", "proceed", "carry on"}
+
+
+def decider_agents(steps: List[ParsedStep]) -> List[str]:
+    """The agents that write the decision: synthesize chairs and debate judges.
+
+    A flow with neither has the agent of its last single step as its decider.
+    """
+    found: List[str] = []
+
+    def walk(items: List[ParsedStep]) -> None:
+        for step in items:
+            if step.primitive == "synthesize":
+                found.append(step.args.agent)  # type: ignore[attr-defined]
+            elif step.primitive == "debate_judge":
+                found.append(step.args.judge)  # type: ignore[attr-defined]
+            walk(step.children)
+
+    walk(steps)
+    if not found:
+        singles = [s for s in steps if s.primitive in ("single", "sequential")]
+        if singles and steps and steps[-1] is singles[-1]:
+            last = singles[-1]
+            agents = getattr(last.args, "agents", None) or [None]
+            agent = getattr(last.args, "agent", None) or agents[-1]
+            if agent:
+                found.append(agent)
+    return list(dict.fromkeys(found))
 
 
 class BudgetExceeded(Exception):
@@ -59,6 +93,8 @@ class RunState:
     last_primitive: Optional[str] = None
     vote: Optional[VoteResult] = None
     peer_ranking: Optional[PeerRanking] = None
+    checkpoints: List[Checkpoint] = field(default_factory=list)
+    owner_notes: List[str] = field(default_factory=list)
 
     def latest_by_agent(self) -> Dict[str, Contribution]:
         latest: Dict[str, Contribution] = {}
@@ -90,6 +126,8 @@ class RunContext:
         concurrency: int = 4,
         on_event: Optional[Callable[[Event], None]] = None,
         run_id: Optional[str] = None,
+        profile: Any = None,
+        checkpoint_handler: Optional[CheckpointHandler] = None,
     ):
         self.flow = flow
         self.spec = flow.spec
@@ -108,6 +146,9 @@ class RunContext:
         self.run_id = run_id or f"run_{uuid.uuid4().hex[:12]}"
         self.state = RunState()
         self.t0 = time.perf_counter()
+        self.profile = profile
+        self.checkpoint_handler = checkpoint_handler
+        self.deciders = set(decider_agents(flow.steps))
 
     def elapsed_ms(self) -> float:
         return round((time.perf_counter() - self.t0) * 1000, 1)
@@ -162,7 +203,10 @@ class RunContext:
         self.state.calls += 1
         call_index = self.state.calls
 
-        system = system_prompt(persona, agent_spec.role)
+        decides = agent in self.deciders
+        profile_text = self.profile.block(full=decides) if self.profile else ""
+        asks_delegation = bool(decides and self.profile and self.profile.delegation.is_set())
+        system = system_prompt(persona, agent_spec.role, profile_text)
         context_items = self.context_snapshot() if context is None else context
         prompt = user_prompt(
             self.question,
@@ -173,6 +217,8 @@ class RunContext:
             labels=labels,
             ranking=kind == "review",
             frame=agent_spec.frame,
+            owner_notes=list(self.state.owner_notes),
+            delegation=asks_delegation,
         )
         contribution = Contribution(
             agent=agent,
@@ -236,6 +282,7 @@ class RunContext:
                     if kind == "review"
                     else [],
                     "frame": parse_frame(completion.text),
+                    "delegation": parse_delegation(completion.text) if asks_delegation else None,
                     **parsed,
                 }
             )
@@ -284,6 +331,39 @@ class RunContext:
             )
         return contribution
 
+    async def checkpoint(self, step: ParsedStep, prompt: str) -> Checkpoint:
+        """Pause for the decision owner. With no handler the run carries on by itself."""
+        index = len(self.state.checkpoints) + 1
+        prompt = " ".join(prompt.split())
+        answers = self.state.latest_answers()
+        frame = merge_frames(self.state.contributions)
+        info = {
+            "checkpoint_index": index,
+            "step": step.path,
+            "prompt": prompt,
+            "positions": [
+                {"agent": c.agent, "recommendation": c.recommendation, "confidence": c.confidence}
+                for c in sorted(answers.values(), key=lambda c: self.state.contributions.index(c))
+            ],
+            "frame": frame.model_dump() if frame else None,
+        }
+        self.emit("checkpoint_reached", step=step.path, checkpoint_index=index, prompt=prompt)
+        if self.checkpoint_handler is None:
+            said, mode = "", "auto"
+        else:
+            said, mode = await self.checkpoint_handler(info)
+        said = (said or "").strip()
+        if said.lower().rstrip(".!") in CONTINUE_WORDS:
+            said = ""
+        checkpoint = Checkpoint(index=index, step=step.path, prompt=prompt, input=said, mode=mode,
+                                t_ms=self.elapsed_ms())
+        self.state.checkpoints.append(checkpoint)
+        if said:
+            self.state.owner_notes.append(said)
+        self.emit("checkpoint_passed", step=step.path, checkpoint_index=index, mode=mode,
+                  input=said)
+        return checkpoint
+
 
 def _build_record(ctx: RunContext, stop_reason: str, started_at: str, elapsed_ms: float):
     state = ctx.state
@@ -319,6 +399,8 @@ def _build_record(ctx: RunContext, stop_reason: str, started_at: str, elapsed_ms
         contributions=list(state.contributions),
         peer_ranking=state.peer_ranking,
         frame=merge_frames(state.contributions),
+        profile=ctx.profile.summary() if ctx.profile else None,
+        checkpoints=list(state.checkpoints),
     )
     if state.last_primitive == "vote" and state.vote is not None:
         vote = state.vote
@@ -361,6 +443,9 @@ def _build_record(ctx: RunContext, stop_reason: str, started_at: str, elapsed_ms
         record.confidence = final.confidence
         record.decided_by = final.agent
         record.rationale = final.text
+    delegated = [c for c in ok if c.delegation]
+    if delegated:
+        record.delegation = dict(delegated[-1].delegation or {})
     if state.loop_outcome and stop_reason == "completed":
         record.stop_reason = f"completed; loop {state.loop_outcome}"
     return record
@@ -378,6 +463,8 @@ async def run_flow(
     concurrency: int = 4,
     on_event: Optional[Callable[[Event], None]] = None,
     run_id: Optional[str] = None,
+    profile: Any = None,
+    checkpoint_handler: Optional[CheckpointHandler] = None,
 ) -> RunResult:
     registry = registry or ModelRegistry.load()
     personas = personas or PersonaLibrary()
@@ -396,10 +483,13 @@ async def run_flow(
         concurrency=concurrency,
         on_event=on_event,
         run_id=run_id,
+        profile=profile,
+        checkpoint_handler=checkpoint_handler,
     )
     started_at = utc_now()
     started = time.perf_counter()
-    ctx.emit("run_started", flow=flow.spec.id, question=question, model_override=model_override)
+    ctx.emit("run_started", flow=flow.spec.id, question=question, model_override=model_override,
+             profile=profile.summary() if profile else None)
     stop_reason = "completed"
     try:
         await run_steps(ctx, flow.steps)

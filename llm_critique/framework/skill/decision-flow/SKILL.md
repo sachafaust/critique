@@ -1,6 +1,6 @@
 ---
 name: decision-flow
-description: Runs structured multi-perspective decision flows (expert-persona panels that debate, vote, red-team or iterate) and returns a decision record with a recommendation, confidence, dissent and cost. Use when the user wants to make or stress-test a decision, plan, proposal, design or strategy, for example "should we...", "go or no-go", "poke holes in this", "red-team this plan", "get several expert perspectives", "have them debate it", or asks to build, edit, compare or run a decision flow or critique-flow. Not for factual lookups or routine code review.
+description: Builds, edits, compares and runs decision flows directly. A flow is a small YAML panel of expert-persona agents that debate, vote, red-team or iterate, and returns a decision record with a recommendation, confidence, dissent and cost. Use when the user wants to design or customize a panel, build, edit, validate, compare or run a specific decision flow, asks for critique-flow, or wants a particular structure such as a debate, a vote or a red team on a decision, plan, design or strategy. For just making a decision in a named style (council, eigenquestion frame, stress test) with their decision profile, the decision skill (/decision) fits better. Not for factual lookups or routine code review.
 compatibility: Works in Claude Code (primary), Codex, pi and opencode. Engine mode needs the critique-flow command and network access, plus either a signed-in claude or codex command or provider API keys. Host mode needs none of these.
 metadata:
   version: "0.3"
@@ -94,7 +94,9 @@ and prompt; otherwise answer them one by one, fresh each time. When the plan say
 Lead with the recommendation and confidence, then who decided, each position in one line, the
 dissent and why, the stop reason (say so if a budget or call limit stopped it), calls and cost
 (say so if incomplete), and that the run is saved to the local history
-(`critique-flow ui` replays it).
+(`critique-flow ui` replays it). In host mode, say that one model played every agent. Don't add
+your own verdict unless asked, and label it as yours if you do. Personas are perspectives
+modelled on public figures, not their actual views.
 
 ## 8. After the decision
 
@@ -103,9 +105,7 @@ If the user decides, record it: `critique-flow decision <run_id> --status accept
 when they name either. When they later say how it turned out, record
 `--outcome right|partly|wrong --outcome-note "<what happened>"`. Only record what the user says;
 never mark a decision accepted or judge its outcome yourself. Every change goes into the audit
-log (`critique-flow audit`). `critique-flow review` lists decisions due for a look back. In host mode, say that one model played every agent. Don't add
-your own verdict unless asked, and label it as yours if you do. Personas are perspectives
-modelled on public figures, not their actual views.
+log (`critique-flow audit`). `critique-flow review` lists decisions due for a look back.
 
 ## Rules
 

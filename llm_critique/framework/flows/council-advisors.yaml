@@ -1,0 +1,44 @@
+id: council-advisors
+name: Council of advisors
+description: >
+  Four advisors with different lenses (first principles, long-term risk, principles and
+  believability, people and purpose) answer on their own. A chair writes the call: consensus,
+  dissent, the top three actions and the blind spots nobody covered.
+use_when: "Most decisions that deserve more than one view: you want several independent takes and one clear call."
+tags: [decision, council, panel]
+agents:
+  feynman:
+    persona: richard_feynman
+    model: sonnet
+    role: Advisor on the council. Test the question from first principles; say what is actually known and what is assumed.
+  buffett:
+    persona: warren_buffett
+    model: sonnet
+    role: Advisor on the council. Weigh long-term value, incentives and the downside that can't be undone.
+  dalio:
+    persona: ray_dalio
+    model: sonnet
+    role: Advisor on the council. Look for the principle at stake, the second-order effects and whose judgment to trust.
+  sinek:
+    persona: simon_sinek
+    model: sonnet
+    role: Advisor on the council. Ask what this is for and how it lands with the people it affects.
+  chair:
+    model: opus
+    role: >
+      Chair of the council. You don't add a fifth opinion: you write the call from the advisors'.
+      Structure it as: The call (with a confidence); Consensus (what most advisors agree on);
+      Dissent (who disagrees and why, kept visible, not averaged away); Top 3 actions; Blind spots
+      (what no advisor covered); What would change the call.
+steps:
+  - parallel:
+      agents: [feynman, buffett, dalio, sinek]
+      instruction: >
+        Give your own view; the other advisors answer separately and you won't see them. Write:
+        Position (one line), Reasons (up to three), Risks you see, What would change your mind.
+  - synthesize:
+      agent: chair
+      instruction: >
+        Write the council's call from the advisors' answers: The call, Consensus, Dissent, Top 3
+        actions, Blind spots, What would change the call.
+stop: {max_cost_usd: 1.0}

@@ -2,6 +2,35 @@
 
 All notable changes to this project. Dates are when the change landed on its branch.
 
+## Unreleased: the /decision skill, styles, profiles and checkpoints (2026-12-18)
+
+### Added
+- **`/decision` skill.** A second skill beside `decision-flow`, for making a decision rather than
+  building flows. It takes the decision, picks a style, plays each advisor in its own subagent in
+  host mode (in parallel where the harness allows), stops for the owner at checkpoints, and reports
+  the call with dissent and a delegation level. `install-skill --skill decision|decision-flow|all`
+  (default all); `--zip` writes one zip per skill.
+- **Decision styles.** `quick`, `council` (default), `council-blind`, `council-vendors`, `frame`
+  (with `frame:gated|explode|stances|debate`), `frame-then-council` and `stress`
+  (with `stress:red-team`), each mapped to a flow. `critique-flow styles`, and `--style` on `run`,
+  `estimate`, `plan` and `record`. Five new flows: quick-advisor, council-advisors,
+  council-advisors-blind, frame-then-council and stress-premortem.
+- **Decision profiles.** `HOME/profile.yaml` (or `HOME/profiles/NAME.yaml`, `--profile`,
+  `$CRITIQUE_PROFILE`): principles, risk posture, evidence you trust or discount, horizon, output
+  rules, delegation rules and default styles by kind of decision (`--type`). Every agent reads a
+  short form; deciders read all of it. Records keep the profile's name and fingerprint.
+  `critique-flow profile [--init]`.
+- **Checkpoints.** A `checkpoint` step pauses for the owner: it carries on alone in `run` and the
+  app, asks at the terminal with `run --pause`, and returns `needs_input` in host mode
+  (`=== checkpoint N ===` in the answers file). The owner's words reach every later agent.
+- **Delegation.** With delegation rules in the profile, deciders end with
+  `DELEGATION: decide|propose|escalate: reason`. The record, the replay and traces carry it.
+- **Your own personas** in `HOME/personas/`, used by every flow without touching the repository.
+- The app shows the style, profile, checkpoint cards and delegation in replays, compares styles
+  in Insights, and accepts a `style` on `/api/run`. Traces carry `critique.style`,
+  `critique.profile.*`, `critique.delegation` and checkpoint events.
+- A docs page, [The /decision skill](docs/framework/decision-skill.md).
+
 ## Unreleased: sessions, audit, OpenTelemetry and backups (2026-12-17)
 
 ### Added

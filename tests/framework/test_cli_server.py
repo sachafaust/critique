@@ -325,6 +325,9 @@ def _has_jsdom() -> bool:
 @pytest.mark.skipif(not _has_jsdom(), reason="jsdom is not installed (npm install jsdom)")
 def test_ui_dom_smoke(slow_server):
     """Drive every view in jsdom: ask, library, editor, live and saved replays, notebook."""
-    base, _ = slow_server
+    base, tmp_path = slow_server
+    from llm_critique.framework.profile import write_starter
+
+    write_starter(tmp_path / "home")  # so the replay can show the delegation label
     completed = _node(SMOKE_DIR / "dom_smoke.js", base + "/", timeout=240)
     assert completed.returncode == 0, completed.stdout + completed.stderr

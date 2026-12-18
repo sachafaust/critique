@@ -44,6 +44,7 @@ Every agent named in a step must be defined under `agents`. Steps run top to bot
 | `vote` | Agents vote on fixed options, with an optional tie-break agent. | `agents`, `options` (2 or more), `method` (majority or confidence_weighted), `tie_break` |
 | `peer_review` | Each agent reviews the latest answers of the others, shown as Response A, B, C so it can't tell who wrote which, and ranks them; the ranks are averaged. Later steps see each review with who was who. | `agents` (reviewers), `of` (whose answers; default the reviewers), `instruction`. Short form: `peer_review: [a, b, c]` |
 | `iterate_until` | Repeat nested steps until agents reach a threshold, or `max` times. | `do` (steps), `until` (`agents`, `field` confidence or score, `aggregate` mean or min, `gte`), `max` (1 to 10) |
+| `checkpoint` | Pause for the decision owner between stages. In host mode the skill shows them where things stand and their words go to every later agent; in engine runs it carries on by itself (`run --pause` asks at the terminal). Makes no call. | `prompt` (what to ask). Short form: `checkpoint: "Is this the real tradeoff?"` |
 
 ## Decision frames
 

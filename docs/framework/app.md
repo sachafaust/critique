@@ -44,6 +44,12 @@ Stop it with Ctrl-C. To pick up new runs or code changes, restart it: stop the p
   under its message: the eigenquestion, a name for each quadrant, ★ where things stand today, a
   dashed "heading here" quadrant for the resolution, the resolution type, and the tests it passed
   or failed. The decision card shows the final frame with the decisions it settles.
+
+  Runs started from `/decision` or with `--style` show their **Style** and **Profile** in the
+  header. Each checkpoint is a card in the conversation, marked "steered" with the owner's words
+  when they changed the course. When your profile sets delegation rules, the decision card says
+  whether an agent may **decide** alone, should **propose** it for your yes, or must **escalate**,
+  with the chair's reason. Runs from the app use your default profile.
 - **Runs.** Every run on this machine, newest first, with search, a filter by flow, and a switch
   to hide rehearsals.
 - **Sessions.** Decisions grouped by the agent session that made them (Claude Code, Codex, pi,
@@ -53,7 +59,7 @@ Stop it with Ctrl-C. To pick up new runs or code changes, restart it: stop the p
   [Sessions, audit, telemetry and backups](audit-and-telemetry.md).
 - **Notebook.** Your decisions over time. Each question groups its runs, with a confidence chart,
   a table of runs and a side-by-side compare. **Insights** sums cost, calls, time and feedback by
-  flow, model and agent.
+  flow, decision style, model and agent.
 
 Rehearsals with the fake model take simulated thinking time in the app, so the replay has
 something to show. The CLI fake model stays instant.

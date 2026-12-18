@@ -16,7 +16,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 from .engine import CURRENT_CALL, AwaitingAnswers, run_flow_sync
 from .models import ModelRegistry, ModelSpec
@@ -36,20 +36,28 @@ HOST_MODEL = ModelSpec(
     description="The agent running the decision-flow skill answers every call itself",
 )
 
-HEADER = re.compile(r"^===\s*call\s+(\d+)(?:\s*[·:|-]\s*([A-Za-z0-9_-]+))?\s*===\s*$",
-                    re.IGNORECASE | re.MULTILINE)
+HEADER = re.compile(
+    r"^===\s*(call|checkpoint)\s+(\d+)(?:\s*[·:|-]\s*([A-Za-z0-9_-]+))?\s*===\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
 
 
 class AnswerError(ValueError):
     """The answers file is malformed or doesn't match the flow."""
 
 
-def parse_answers(text: str) -> Dict[int, Dict[str, Any]]:
-    """Read answers as JSON lines, a JSON list, or blocks headed `=== call N · agent ===`."""
+def parse_host_file(text: str) -> Tuple[Dict[int, Dict[str, Any]], Dict[int, str]]:
+    """Read answers and checkpoint inputs.
+
+    Answers are JSON lines or a JSON list ({"call_index", "agent", "text"}, or
+    {"checkpoint", "text"} for what the owner said at a checkpoint), or blocks headed
+    `=== call N · agent ===` and `=== checkpoint N ===`.
+    """
     stripped = text.strip()
     answers: Dict[int, Dict[str, Any]] = {}
+    inputs: Dict[int, str] = {}
     if not stripped:
-        return answers
+        return answers, inputs
     if stripped.startswith("[") or stripped.startswith("{"):
         try:
             items = json.loads(stripped) if stripped.startswith("[") else [
@@ -58,37 +66,60 @@ def parse_answers(text: str) -> Dict[int, Dict[str, Any]]:
         except json.JSONDecodeError as exc:
             raise AnswerError(f"answers are not valid JSON: {exc}") from exc
         for item in items:
+            if isinstance(item, dict) and "checkpoint" in item and "text" in item:
+                inputs[int(item["checkpoint"])] = str(item["text"])
+                continue
             if not isinstance(item, dict) or "call_index" not in item or "text" not in item:
                 raise AnswerError("each JSON answer needs call_index and text")
             index = int(item["call_index"])
             answers[index] = {"agent": item.get("agent"), "text": str(item["text"])}
-        return answers
+        return answers, inputs
     matches = list(HEADER.finditer(text))
     if not matches:
         raise AnswerError("no '=== call N · agent ===' headers found in the answers")
     for i, match in enumerate(matches):
         end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
-        index = int(match.group(1))
+        kind, index = match.group(1).lower(), int(match.group(2))
+        body = text[match.end():end].strip()
+        if kind == "checkpoint":
+            if index in inputs:
+                raise AnswerError(f"checkpoint {index} is answered twice")
+            inputs[index] = body
+            continue
         if index in answers:
             raise AnswerError(f"call {index} is answered twice")
-        answers[index] = {"agent": match.group(2), "text": text[match.end():end].strip()}
-    return answers
+        answers[index] = {"agent": match.group(3), "text": body}
+    return answers, inputs
+
+
+def parse_answers(text: str) -> Dict[int, Dict[str, Any]]:
+    """The call answers in a host file (see parse_host_file)."""
+    return parse_host_file(text)[0]
+
+
+def load_host_file(
+    path: Optional[Union[str, Path]],
+) -> Tuple[Dict[int, Dict[str, Any]], Dict[int, str]]:
+    if not path:
+        return {}, {}
+    file_path = Path(path)
+    if not file_path.exists():
+        return {}, {}
+    return parse_host_file(file_path.read_text(encoding="utf-8"))
 
 
 def load_answers(path: Optional[Union[str, Path]]) -> Dict[int, Dict[str, Any]]:
-    if not path:
-        return {}
-    file_path = Path(path)
-    if not file_path.exists():
-        return {}
-    return parse_answers(file_path.read_text(encoding="utf-8"))
+    return load_host_file(path)[0]
 
 
 class HostProvider:
     """Answers each call from the host's answers; records the ones it can't answer yet."""
 
-    def __init__(self, answers: Dict[int, Dict[str, Any]]):
+    def __init__(self, answers: Dict[int, Dict[str, Any]], inputs: Optional[Dict[int, str]] = None):
         self.answers = answers
+        self.inputs = inputs or {}
+        self.pending_checkpoint: Optional[Dict[str, Any]] = None
+        self.used_inputs: List[int] = []
         self.pending: List[Dict[str, Any]] = []
         self.used: List[int] = []
         self.mismatch: Optional[str] = None
@@ -134,17 +165,27 @@ class HostProvider:
         )
 
 
+    async def checkpoint(self, info: Dict[str, Any]):
+        index = info["checkpoint_index"]
+        if index not in self.inputs:
+            self.pending_checkpoint = info
+            raise AwaitingAnswers(f"checkpoint {index} has no answer from the owner yet")
+        self.used_inputs.append(index)
+        return self.inputs[index], "host"
+
+
 def host_registry(registry: ModelRegistry) -> ModelRegistry:
     models = [m for m in registry.all() if m.alias != HOST_ALIAS]
     return ModelRegistry(models + [HOST_MODEL])
 
 
-def _run(flow, question, registry, personas, answers):
-    provider = HostProvider(answers)
+def _run(flow, question, registry, personas, answers, profile=None, inputs=None):
+    provider = HostProvider(answers, inputs)
     try:
         result = run_flow_sync(
             flow, question, host_registry(registry), personas,
             providers={"host": provider}, model_override=HOST_ALIAS, concurrency=64,
+            profile=profile, checkpoint_handler=provider.checkpoint,
         )
     except AwaitingAnswers:
         result = None
@@ -159,21 +200,47 @@ def plan_calls(
     registry: ModelRegistry,
     personas: Optional[PersonaLibrary] = None,
     answers: Optional[Dict[int, Dict[str, Any]]] = None,
+    profile: Any = None,
+    inputs: Optional[Dict[int, str]] = None,
 ) -> Dict[str, Any]:
-    """Which calls need answering next. Parallel calls come back together."""
+    """Which calls need answering next. Parallel calls come back together.
+
+    At a checkpoint the status is "needs_input": show the owner where things stand and add what
+    they say under `=== checkpoint N ===`.
+    """
     answers = answers or {}
-    provider, result = _run(flow, question, registry, personas or PersonaLibrary(), answers)
+    provider, result = _run(flow, question, registry, personas or PersonaLibrary(), answers,
+                            profile, inputs)
     pending = sorted(provider.pending, key=lambda item: item["call_index"])
     unused = sorted(set(answers) - set(provider.used) - {p["call_index"] for p in pending})
+    profile_info = profile.summary() if profile else None
     if result is not None:
         return {"status": "complete", "flow": flow.spec.id, "answered": len(provider.used),
-                "calls": [], "unused_answers": unused}
+                "calls": [], "unused_answers": unused, "profile": profile_info}
+    if provider.pending_checkpoint is not None and not pending:
+        info = provider.pending_checkpoint
+        return {
+            "status": "needs_input",
+            "flow": flow.spec.id,
+            "answered": len(provider.used),
+            "calls": [],
+            "checkpoint": info,
+            "unused_answers": unused,
+            "profile": profile_info,
+            "how_to_answer": (
+                "Show the decision owner where things stand (the positions and the frame below) "
+                "and ask the checkpoint's question. Append what they say under "
+                f"'=== checkpoint {info['checkpoint_index']} ===' (write 'continue' if they have "
+                "nothing to add), then ask for the plan again. Their words go to every later agent."
+            ),
+        }
     return {
         "status": "needs_answers",
         "flow": flow.spec.id,
         "answered": len(provider.used),
         "calls": pending,
         "unused_answers": [i for i in unused if i < (pending[0]["call_index"] if pending else 0)],
+        "profile": profile_info,
         "how_to_answer": (
             "Answer every call below as that agent, from its system prompt, using only the "
             "context in its prompt. Calls listed together are independent: don't let one answer "
@@ -191,12 +258,15 @@ def record_from_answers(
     registry: ModelRegistry,
     personas: Optional[PersonaLibrary] = None,
     answers: Optional[Dict[int, Dict[str, Any]]] = None,
+    profile: Any = None,
+    inputs: Optional[Dict[int, str]] = None,
 ) -> Union[RunResult, Dict[str, Any]]:
     """The decision record once every call is answered, or the plan if some are still missing."""
     answers = answers or {}
-    provider, result = _run(flow, question, registry, personas or PersonaLibrary(), answers)
+    provider, result = _run(flow, question, registry, personas or PersonaLibrary(), answers,
+                            profile, inputs)
     if result is None:
-        return plan_calls(flow, question, registry, personas, answers)
+        return plan_calls(flow, question, registry, personas, answers, profile, inputs)
     result.record.mode = "host"
     if result.record.decided_by:
         result.record.decided_by += " (host mode: one model played every agent)"

@@ -311,6 +311,8 @@ def make_handler(
                         "user_flows_dir": str(store.user_dir) if store.user_dir else None,
                         "runs_dir": str(runs.dir),
                         "draft_model": pick_draft_model(registry),
+                        "styles": _styles_listing(runs),
+                        "profile": _profile_summary(runs),
                     },
                 )
             if path.startswith("/api/flows/"):
@@ -459,6 +461,15 @@ def make_handler(
                 run_id = f"run_{uuid.uuid4().hex[:12]}"
                 raw_flow = body["flow"]
 
+                profile = _app_profile(runs) if body.get("use_profile", True) else None
+                style_name = None
+                if body.get("style"):
+                    from .styles import StyleError, resolve as resolve_style
+                    try:
+                        style_name = resolve_style(str(body["style"]))["style"]
+                    except StyleError as exc:
+                        return self._bad([str(exc).strip("'\"")])
+
                 def work() -> None:
                     try:
                         result = run_flow_sync(
@@ -467,7 +478,10 @@ def make_handler(
                             model_override=override,
                             on_event=lambda event: tracker.add_event(run_id, event),
                             run_id=run_id,
+                            profile=profile,
                         )
+                        if style_name:
+                            result.record.style = style_name
                         record = json.loads(result.record.model_dump_json())
                         try:
                             runs.save(
@@ -548,6 +562,29 @@ def make_server(
 
 
 REHEARSAL_LATENCY_S = 0.7  # simulated thinking time per call in UI rehearsals
+
+
+def _app_profile(runs):
+    """The default decision profile (HOME/profile.yaml or $CRITIQUE_PROFILE), if it loads."""
+    from .profile import ProfileError, load_profile
+
+    try:
+        return load_profile(None, runs.home)
+    except ProfileError:
+        return None
+
+
+def _profile_summary(runs):
+    profile = _app_profile(runs)
+    if profile is None:
+        return None
+    return {**profile.summary(), "path": profile.source}
+
+
+def _styles_listing(runs):
+    from .styles import listing
+
+    return listing(_app_profile(runs))
 
 
 def serve(

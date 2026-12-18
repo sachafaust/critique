@@ -281,6 +281,19 @@
           el("td", { class: "num" }, DF.duration(f.avg_duration_ms)),
           el("td", { class: "num" }, DF.money(f.cost_usd, 3))))));
 
+      const styles = Object.entries(s.by_style || {}).sort((a, b) => b[1].runs - a[1].runs);
+      if (styles.length) {
+        body.append(table("Decision styles", "Runs started with /decision or --style. Compare how often each way of deciding turned out right once you record outcomes.",
+          ["Style", "Runs", "Accepted", "Avg confidence", "Turned out right", "Spent"],
+          styles.map(([name, st]) => el("tr", {},
+            el("td", { text: name }),
+            el("td", { class: "num" }, String(st.runs)),
+            el("td", { class: "num" }, String(st.accepted)),
+            el("td", {}, meter(st.avg_confidence)),
+            el("td", {}, st.judged ? el("span", { class: "nowrap" }, DF.bar(st.right_rate, "good"), ` ${DF.pct(st.right_rate)} of ${st.judged}`) : el("span", { class: "muted", text: "–" })),
+            el("td", { class: "num" }, DF.money(st.cost_usd, 3))))));
+      }
+
       const models = Object.entries(s.by_model).sort((a, b) => b[1].calls - a[1].calls);
       body.append(table("Models", "Format means the answer included the recommendation and confidence lines the flow needs.",
         ["Model", "Calls", "Avg latency", "Format", "Errors", "Tokens in / out", "Spent"],

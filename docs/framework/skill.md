@@ -1,5 +1,10 @@
 # The decision-flow skill (Claude Code, Codex, pi and opencode)
 
+Two skills ship. **`/decision`** is for making a decision in a chosen style, shaped by your
+profile; see [The /decision skill](decision-skill.md). **`decision-flow`**, on this page, is for
+building, editing, running and comparing flows. `install-skill` installs both unless you pass
+`--skill`.
+
 The skill lets you run decision flows by asking: "should we…", "red-team this plan", "get a few
 expert views on this", or `/decision-flow <question>` in Claude Code. Claude Code is the primary
 harness; Codex, pi and opencode read the same skill folder format.

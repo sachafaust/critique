@@ -274,6 +274,9 @@ class FakeProvider:
             lines[1] = f"Iteration {iteration}: the question underneath is {frame['question']}."
             lines[6] = f"RECOMMENDATION: {position}"
             lines[6:6] = frame["lines"] + [""]
+        if "DELEGATION: <decide" in prompt:
+            level = ("decide", "propose", "escalate")[digest % 3]
+            lines.append(f"DELEGATION: {level}: the fake model picked this level to show the field")
         if "RANKING:" in prompt:
             # Peer review: rank the anonymous responses in an order that varies by reviewer.
             letters = sorted(set(re.findall(r"^### Response ([A-Z])$", prompt, re.MULTILINE)))

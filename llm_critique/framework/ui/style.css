@@ -760,3 +760,9 @@ code { font-family: var(--mono); font-size: 0.92em; background: var(--surface-2)
 .audit-box { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; }
 .audit-box summary { cursor: pointer; font-size: 12.5px; font-weight: 600; color: var(--text-2); }
 .audit-box .audit-list { margin: 8px 0; }
+
+/* Decision styles, profiles and checkpoints */
+.checkpoint-card { border-left: 4px solid var(--accent, hsl(210 70% 50%)); }
+.checkpoint-card.steered { border-left-color: var(--warn); }
+.checkpoint-card .owner-said { margin: 8px 0 4px; padding: 8px 12px; border-left: 3px solid var(--border, #ccc); background: var(--surface-2, transparent); white-space: pre-wrap; }
+.delegation-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0; }

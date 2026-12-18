@@ -51,6 +51,9 @@ class Contribution(BaseModel):
     ranking: List[str] = Field(default_factory=list)
     # A decision frame (eigenquestion and 2x2), when the agent wrote FRAME lines.
     frame: Optional[Frame] = None
+    # When the owner's profile has delegation rules, the deciding agent says whether an agent
+    # may act on this alone: {"level": decide | propose | escalate, "reason": ...}.
+    delegation: Optional[Dict[str, str]] = None
     system_prompt: str = ""
     prompt: str = ""
 
@@ -76,6 +79,20 @@ class Frame(BaseModel):
     scope: Optional[str] = None  # in | out
     scope_reason: Optional[str] = None
     gates: Dict[str, bool] = Field(default_factory=dict)  # test name -> passed
+
+
+class Checkpoint(BaseModel):
+    """A pause between stages where the decision owner can steer the rest of the run."""
+
+    index: int  # 1, 2, ... in the order the run reaches them
+    step: str
+    prompt: str = ""
+    # What the owner said. Empty means carry on as is; anything else goes to every later agent.
+    input: str = ""
+    # auto (nobody was asked: CLI or app run), host (the skill asked the owner), or ask (the CLI
+    # asked at the terminal).
+    mode: str = "auto"
+    t_ms: Optional[float] = None
 
 
 class Event(BaseModel):
@@ -144,6 +161,13 @@ class DecisionRecord(BaseModel):
     peer_ranking: Optional[PeerRanking] = None
     # The latest decision frame any agent wrote, with the latest tests and scope check.
     frame: Optional[Frame] = None
+    # The decision style this run was started as (see `critique-flow styles`), if any.
+    style: Optional[str] = None
+    # The decision profile the agents were told about: {name, fingerprint, delegation}.
+    profile: Optional[Dict[str, Any]] = None
+    checkpoints: List[Checkpoint] = Field(default_factory=list)
+    # Whether an agent may act on this decision alone, from the deciding agent's DELEGATION line.
+    delegation: Optional[Dict[str, str]] = None
     stop_reason: str = "completed"
     # "engine": each agent was a real model call. "host": the agent running the skill played
     # every agent itself, so all positions come from one model.

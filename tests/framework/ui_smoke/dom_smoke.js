@@ -220,6 +220,22 @@ function check(cond, msg) { if (!cond) errors.push("check failed: " + msg); else
   const eraw = DFw(w).toRaw(DFw(w).fromRaw(eigen.raw));
   check(eraw.agents.framer.frame === true && !eraw.agents.chair.persona, "the editor keeps the frame setting");
 
+  // a /decision style run: the replay shows the style, the checkpoint and how far the decision can go
+  const ftc = flows.find((f) => f.id === "frame-then-council");
+  check(ftc, "frame-then-council ships");
+  const meta = await api("/api/meta");
+  check(meta.styles && meta.styles.some((st) => st.style === "frame-then-council"), "the app lists decision styles");
+  const badStyle = await api("/api/run", { flow: ftc.raw, question: q, fake: true, style: "no-such-style" });
+  check(badStyle.ok === false, "an unknown style is refused");
+  const sr = await api("/api/run", { flow: ftc.raw, question: q, fake: true, style: "frame-then-council" });
+  for (let i = 0; i < 80; i++) { await sleep(500); const s = await api(`/api/runs/${sr.run_id}`); if (s.status !== "running") break; }
+  v = await go(w, `#/replay/${sr.run_id}`, 1000);
+  check([...v.querySelectorAll(".badge")].some((b) => /^Style: frame-then-council/.test(b.textContent)), "the replay names the decision style");
+  const cp = v.querySelector(".checkpoint-card");
+  check(cp, "the replay shows the checkpoint");
+  check(cp && !cp.classList.contains("steered"), "an unattended checkpoint carries on without owner words");
+  check(v.querySelector(".final-card .delegation-row"), "the decision says how far it can go without the owner");
+
   // the editor shows the flow's runs and paints the last one on the canvas
   v = await go(w, "#/flow/council", 1200);
   check(v.querySelector(".editor-actions .run-btn"), "editor puts Run first");
@@ -288,7 +304,8 @@ function check(cond, msg) { if (!cond) errors.push("check failed: " + msg); else
   check(v.querySelector(".empty-state"), "insights hides rehearsals by default");
   v.querySelector(".toggle input").click();
   await sleep(600);
-  check(v.querySelectorAll(".table").length === 3, "insights tables with rehearsals included");
+  check(v.querySelectorAll(".table").length === 4, "insights tables with rehearsals included: " + v.querySelectorAll(".table").length);
+  check(/Decision styles/.test(v.textContent), "insights compares decision styles");
 
   console.log(errors.length ? "\nERRORS:\n" + errors.join("\n") : "\nno errors");
   process.exit(errors.length ? 1 : 0);

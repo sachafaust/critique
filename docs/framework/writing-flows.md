@@ -60,6 +60,7 @@ personas, models and primitives, bad fields and bad ids, each with its path, for
 | `debate_judge` | `for`, `against`, `judge`, `rounds` (1–5) | | (for + against) × rounds + 1 |
 | `vote` | `agents`, `options` (2+), `method` (`majority` \| `confidence_weighted`), `tie_break` | | one per voter, + 1 if a tie is broken |
 | `peer_review` | `agents` (reviewers), `of` (whose answers; default the reviewers), `instruction` | `peer_review: [a, b, c]` | one per reviewer |
+| `checkpoint` | `prompt` | `checkpoint: "Right question? Say continue or correct it."` | 0 (pauses for the owner) |
 | `iterate_until` | `do` (steps), `until` {`agents`, `field`: `confidence` \| `score`, `aggregate`: `mean` \| `min`, `gte`}, `max` (1–10) | | up to `max` × the nested calls |
 
 Notes:
@@ -69,6 +70,9 @@ Notes:
 - **`iterate_until` checks after each round.** It reads the latest `confidence` or `score` of the
   named agents. With `aggregate: min`, every agent must clear the bar, which is the right choice
   for red teams.
+- **A `checkpoint` pauses for the owner.** It carries on by itself in `run` and the app, asks at
+  the terminal with `run --pause`, and stops host mode with `needs_input`. The owner's words reach
+  every later agent. See [Checkpoints](decision-skill.md#checkpoints).
 - **Ending matters.** End on `vote`, `peer_review`, `synthesize`, or a `debate_judge`
   (its judge's ruling is the last answer). See [Concepts](concepts.md#decision-record).
 

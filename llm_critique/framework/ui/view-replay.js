@@ -16,10 +16,15 @@
   const PACE = {
     run_started: 300, step_started: 260, step_completed: 120, agent_started: 380,
     agent_completed: 1000, agent_error: 700, vote_tallied: 900, ranking_tallied: 1100, iteration_started: 320,
-    iteration_completed: 800, budget_exceeded: 800, run_completed: 700,
+    iteration_completed: 800, budget_exceeded: 800, checkpoint_passed: 1000, run_completed: 700,
   };
   // Events the step buttons stop on.
-  const STOPS = new Set(["agent_completed", "agent_error", "vote_tallied", "ranking_tallied", "iteration_completed", "budget_exceeded", "run_completed"]);
+  const STOPS = new Set(["agent_completed", "agent_error", "vote_tallied", "ranking_tallied", "iteration_completed", "budget_exceeded", "checkpoint_passed", "run_completed"]);
+  const DELEGATION = {
+    decide: ["An agent may act on this alone", "good"],
+    propose: ["Needs the owner's yes", "warn"],
+    escalate: ["The owner's call", "bad"],
+  };
   const SPEEDS = [1, 2, 4, 8];
 
   function stepLabel(path) {
@@ -134,6 +139,8 @@
         started ? el("span", { class: "muted", text: " · " + DF.dateTime(started) }) : null,
         S.rehearsal ? DF.badge("Rehearsal · offline answers, no cost", "muted") : null,
         r && r.mode === "host" ? DF.badge("Host mode · one model played every agent", "muted") : null,
+        r && r.style ? DF.badge("Style: " + r.style, "muted") : null,
+        r && r.profile && r.profile.name ? DF.badge("Profile: " + r.profile.name + " · " + (r.profile.fingerprint || ""), "muted") : null,
         S.status === "running" ? DF.badge("Live", "live") : null,
         S.saved && S.decision ? DF.statusBadge(S.decision) : null);
       const q = el("div", { class: "rh-question" }, eyebrow, el("h1", { text: S.question }));
@@ -460,6 +467,21 @@
       });
     }
 
+    function checkpointItem(idx, d) {
+      const said = (d.input || "").trim();
+      const headline = said ? "The owner steered the run"
+        : d.mode === "auto" ? "Carried on by itself (nobody was asked)" : "The owner said carry on";
+      return addItem({
+        kind: "checkpoint", start: idx, path: d.step,
+        node: el("div", { class: "outcome-card checkpoint-card" + (said ? " steered" : "") },
+          el("div", { class: "oc-head" },
+            el("span", { class: "oc-kind", text: `${stepLabel(d.step)} · checkpoint ${d.checkpoint_index || ""}` }),
+            el("strong", { text: headline })),
+          said ? el("blockquote", { class: "owner-said", text: said }) : null,
+          said ? el("p", { class: "small muted", text: "Every agent after this point saw these words." }) : null),
+      });
+    }
+
     function budgetItem(idx, d) {
       return addItem({
         kind: "budget", start: idx,
@@ -489,6 +511,11 @@
         el("div", { class: "small" },
           r && r.decided_by ? el("div", {}, "Decided by ", el("strong", { text: r.decided_by })) : null,
           el("div", { class: "muted", text: (r ? r.stop_reason : d.stop_reason) === "completed" ? "Completed every step" : (r ? r.stop_reason : d.stop_reason) || "" }))));
+      if (r && r.delegation && DELEGATION[r.delegation.level]) {
+        const [label, tone] = DELEGATION[r.delegation.level];
+        node.append(el("div", { class: "delegation-row" }, DF.badge(label, tone),
+          r.delegation.reason ? el("span", { class: "small muted", text: r.delegation.reason }) : null));
+      }
       if (r && r.frame && (r.frame.question || r.frame.scope)) {
         node.append(DF.frameCard(r.frame, { title: "The question underneath" }));
       }
@@ -654,6 +681,7 @@
           case "ranking_tallied": rankingItem(idx, d); break;
           case "iteration_completed": roundResultItem(idx, d); break;
           case "budget_exceeded": budgetItem(idx, d); break;
+          case "checkpoint_passed": checkpointItem(idx, d); break;
           case "run_completed": finalItem(idx, d); break;
           default: break;
         }

@@ -155,7 +155,7 @@ def _span(trace_id: str, span_id: str, parent: Optional[str], name: str, kind: i
 
 
 _EVENT_TYPES = ("vote_tallied", "ranking_tallied", "iteration_completed", "iteration_started",
-                "run_completed")
+                "checkpoint_passed", "run_completed")
 
 
 def run_spans(data: Dict[str, Any], registry: Any = None,
@@ -203,6 +203,11 @@ def run_spans(data: Dict[str, Any], registry: Any = None,
         "critique.decision.superseded_by": decision.get("superseded_by"),
         "critique.record_sha256": data.get("record_sha256"),
         "critique.frame.resolution_type": frame.get("resolution_type"),
+        "critique.style": record.get("style"),
+        "critique.profile.name": (record.get("profile") or {}).get("name"),
+        "critique.profile.fingerprint": (record.get("profile") or {}).get("fingerprint"),
+        "critique.delegation": (record.get("delegation") or {}).get("level"),
+        "critique.checkpoints": len(record.get("checkpoints") or []),
     }
     if with_content:
         root_attrs.update({
@@ -222,7 +227,8 @@ def run_spans(data: Dict[str, Any], registry: Any = None,
         payload = event.get("data") or {}
         attrs = {k: v for k, v in payload.items()
                  if isinstance(v, (str, int, float, bool)) and (with_content or k in (
-                     "iteration", "winner", "tie", "stop_reason", "calls", "errors", "step"))}
+                     "iteration", "winner", "tie", "stop_reason", "calls", "errors", "step",
+                     "checkpoint_index", "mode"))}
         events.append({"timeUnixNano": str(at), "name": f"critique.{event['type']}",
                        "attributes": _attrs(attrs)})
 
