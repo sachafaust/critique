@@ -1,0 +1,56 @@
+id: eigenquestion-stances
+name: "Eigenquestion: four stances, ranked blind"
+description: >
+  Four framers look for the eigenquestion through different lenses at the same time: time
+  horizon, fidelity against scope, when the signal arrives, and what "good" means. Each then
+  ranks the four candidates without knowing who wrote which, on which one sits upstream of the
+  others. A chair takes the best-ranked frame, draws the 2x2 and proposes a resolution.
+use_when: "You want several independent framings of a stuck decision, checked against each other, before you commit to one."
+tags: [decision, framing, eigenquestion, review]
+agents:
+  lens_time:
+    model: sonnet
+    frame: true
+    role: >
+      Framer through the time-horizon lens: what wins in the next quarter against what wins in
+      three years. If the lens doesn't fit this decision, say "LENS DOES NOT APPLY" and still give
+      your best frame.
+  lens_fidelity:
+    model: gpt
+    frame: true
+    role: >
+      Framer through the fidelity-against-scope lens: doing fewer things very well against
+      covering more ground. If the lens doesn't fit, say so and still give your best frame.
+  lens_signal:
+    model: gemini-flash
+    frame: true
+    role: >
+      Framer through the signal-timing lens: acting now on what you believe against waiting until
+      the evidence arrives. This lens rarely fits decisions about which metric to use; say so if
+      it doesn't fit, and still give your best frame.
+  lens_good:
+    model: haiku
+    frame: true
+    role: >
+      Framer through the standard-of-good lens: two different definitions of success that people
+      are quietly using. If the lens doesn't fit, say so and still give your best frame.
+  chair:
+    model: opus
+    frame: true
+    role: >
+      Chair. Start from the frame the reviewers ranked best, keep what the others saw, and write
+      the final frame: eigenquestion, 2x2, where things stand, the downstream decisions it
+      settles, and a resolution (prioritize with a guardrail, sequence, or a forced pick with a
+      clock). If the four candidates were near synonyms, say the framing didn't diverge enough.
+steps:
+  - parallel:
+      agents: [lens_time, lens_fidelity, lens_signal, lens_good]
+      instruction: Propose the eigenquestion for this decision through your lens, as two real alternatives a reasonable person would defend.
+  - peer_review:
+      agents: [lens_time, lens_fidelity, lens_signal, lens_good]
+      instruction: >
+        Rank the candidate eigenquestions. Best is the one that is a cause of the others, settles
+        the most downstream decisions, and has two poles that are independent and each worth
+        defending. Put any candidate that is really an effect of another, or a false choice, last.
+  - synthesize: chair
+stop: {max_cost_usd: 1.2}

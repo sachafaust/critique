@@ -1,0 +1,41 @@
+id: council-advisors-blind
+name: Council of advisors with blind peer ranking
+description: >
+  The council of advisors answers on its own, then each advisor ranks the others' answers without
+  knowing who wrote which. The chair writes the call leaning on the answers ranked best, keeping
+  dissent visible.
+use_when: "You want the strongest argument to win rather than the loudest or most senior voice."
+tags: [decision, council, panel, review]
+agents:
+  feynman:
+    persona: richard_feynman
+    model: sonnet
+    role: Advisor on the council. Test the question from first principles; say what is actually known and what is assumed.
+  buffett:
+    persona: warren_buffett
+    model: sonnet
+    role: Advisor on the council. Weigh long-term value, incentives and the downside that can't be undone.
+  dalio:
+    persona: ray_dalio
+    model: sonnet
+    role: Advisor on the council. Look for the principle at stake, the second-order effects and whose judgment to trust.
+  sinek:
+    persona: simon_sinek
+    model: sonnet
+    role: Advisor on the council. Ask what this is for and how it lands with the people it affects.
+  chair:
+    model: opus
+    role: >
+      Chair of the council. Write the call from the advisors' answers and their blind rankings.
+      Lean on the answers ranked best, keep what the others got right, and say where the
+      advisors still disagree. Structure it as: The call (with a confidence); Consensus; Dissent;
+      Top 3 actions; Blind spots; What would change the call.
+steps:
+  - parallel:
+      agents: [feynman, buffett, dalio, sinek]
+      instruction: >
+        Give your own view; the other advisors answer separately and you won't see them. Write:
+        Position (one line), Reasons (up to three), Risks you see, What would change your mind.
+  - peer_review: [feynman, buffett, dalio, sinek]
+  - synthesize: chair
+stop: {max_cost_usd: 1.5}

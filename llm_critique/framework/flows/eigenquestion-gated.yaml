@@ -1,0 +1,54 @@
+id: eigenquestion-gated
+name: "Eigenquestion: propose until it passes the gates"
+description: >
+  A framer proposes an eigenquestion and two gatekeepers test it, one on the tradeoff itself and
+  one on what it settles downstream. The framer reworks it until both gatekeepers score it at
+  least 0.8, for up to three rounds. A chair then draws the 2x2 and proposes a resolution.
+use_when: "You want the frame tested hard and improved round by round, not just proposed once."
+tags: [decision, framing, eigenquestion, iterative]
+agents:
+  framer:
+    model: sonnet
+    frame: true
+    role: >
+      Framer. Propose the eigenquestion for the decision as two real alternatives, "A vs B". When
+      a gatekeeper rejects your candidate, don't patch it: start from the failure and propose a
+      better question.
+  gate_tradeoff:
+    model: haiku
+    frame: true
+    role: >
+      Gatekeeper on the tradeoff. Test that the two poles are independent, that each has someone
+      who would defend it, that all four quadrants of the 2x2 are possible, and that the losing
+      pole would stop a concrete piece of work. Report each test in GATES. SCORE is 0 if any test
+      fails, otherwise how sharp the tradeoff is.
+  gate_cascade:
+    model: haiku
+    frame: true
+    role: >
+      Gatekeeper on the cascade. Test that answering the question settles at least two named
+      downstream decisions and says what would stop, that it faces customers or the world rather
+      than internal process, that it is still the decision that was asked about, and that it is a
+      cause rather than an effect of another question. Report each test in GATES. SCORE is 0 if
+      any test fails, otherwise how much it settles.
+  chair:
+    model: opus
+    frame: true
+    role: >
+      Chair. Write the final frame from the candidate that passed: eigenquestion, 2x2 with a short
+      archetype per quadrant, where things stand, the decisions it settles, and a resolution
+      (prioritize with a guardrail, sequence, or a forced pick with a clock). If no candidate
+      passed, say so and give the best one with its failing test.
+steps:
+  - iterate_until:
+      max: 3
+      until: {agents: [gate_tradeoff, gate_cascade], field: score, aggregate: min, gte: 0.8}
+      do:
+        - single:
+            agent: framer
+            instruction: Propose the eigenquestion. If a gatekeeper rejected the last one, start again from its failing test.
+        - parallel:
+            agents: [gate_tradeoff, gate_cascade]
+            instruction: Test the framer's latest eigenquestion and score it.
+  - synthesize: chair
+stop: {max_cost_usd: 1.2}

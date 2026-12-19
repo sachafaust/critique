@@ -1,0 +1,21 @@
+id: panel-vote
+name: Panel vote
+description: >
+  Four experts each analyze the question, then vote go, no-go or defer, weighted by their
+  confidence. A chair breaks ties.
+use_when: "The decision has a fixed set of answers (go, wait, no) and you want a panel to vote."
+tags: [decision, vote]
+agents:
+  feynman: {persona: richard_feynman, model: haiku, role: Panelist focused on evidence and rigor.}
+  nadella: {persona: satya_nadella, model: haiku, role: Panelist focused on strategy and culture.}
+  voss: {persona: chris_voss, model: haiku, role: Panelist focused on stakeholders and negotiation.}
+  conrad: {persona: parker_conrad, model: haiku, role: Panelist focused on execution and product.}
+  chair: {model: sonnet, role: Chair. Break ties on the merits.}
+steps:
+  - parallel: [feynman, nadella, voss, conrad]
+  - vote:
+      agents: [feynman, nadella, voss, conrad]
+      options: [go, no-go, defer]
+      method: confidence_weighted
+      tie_break: chair
+stop: {max_cost_usd: 0.75}

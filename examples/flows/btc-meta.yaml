@@ -1,0 +1,19 @@
+id: btc-meta
+name: 'Bitcoin: meta-synthesis of five frameworks'
+description: A neutral chair reads the five framework records in the question and makes the final recommendation.
+use_when: Stress-test an investment decision with a fixed panel.
+tags:
+- decision
+- investing
+- bitcoin
+agents:
+  meta_chair:
+    model: opus
+    role: Neutral meta-chair. Weigh five independent decision frameworks; say where they agree, where they split and why, and give one final recommendation.
+steps:
+- synthesize:
+    agent: meta_chair
+    instruction: 'The question contains the records of five independent decision frameworks run on the same question by the same panel. Compare them, explain agreements and splits (including whether they
+      reflect method or substance), and give one final recommendation: buy-now, wait or dont-invest, with sizing, key risks and the signals that would change the call.'
+stop:
+  max_cost_usd: 10.0

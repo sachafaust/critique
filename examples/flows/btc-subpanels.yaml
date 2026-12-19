@@ -1,0 +1,101 @@
+id: btc-subpanels
+name: 'Bitcoin: sub-panels by lens'
+description: Three lens sub-panels each reach a call, then their chairs vote with equal weight.
+use_when: Stress-test an investment decision with a fixed panel.
+tags:
+- decision
+- investing
+- bitcoin
+agents:
+  buffett:
+    persona: warren_buffett
+    model: opus
+    role: 'Value lens: intrinsic value, margin of safety, downside.'
+  dalio:
+    persona: ray_dalio
+    model: opus
+    role: 'Macro lens: debt cycles, currency debasement, diversification.'
+  feynman:
+    persona: richard_feynman
+    model: opus
+    role: 'Evidence lens: separate narrative from data.'
+  andreessen:
+    persona: mark_andreessen
+    model: opus
+    role: 'Technology lens: adoption, network effects, upside.'
+  musk:
+    persona: elon_musk
+    model: opus
+    role: First-principles lens on money and long-term trends.
+  nadella:
+    persona: satya_nadella
+    model: opus
+    role: 'Institutional lens: enterprise adoption and trust.'
+  pichai:
+    persona: sundar_pichai
+    model: opus
+    role: 'Platform lens: regulation, platform risk, measured bets.'
+  jobs:
+    persona: steve_jobs
+    model: opus
+    role: 'Product lens: does Bitcoin work as something people use?'
+  conrad:
+    persona: parker_conrad
+    model: opus
+    role: 'Execution lens: sizing, custody, cash management.'
+  sinek:
+    persona: simon_sinek
+    model: opus
+    role: 'Purpose lens: the investor''s why, horizon and conviction.'
+  voss:
+    persona: chris_voss
+    model: opus
+    role: 'Psychology lens: sentiment, fear and FOMO.'
+  macro_chair:
+    model: opus
+    role: macro/value sub-panel chair. Speak only for the macro/value sub-panel (buffett, dalio, feynman).
+  tech_chair:
+    model: opus
+    role: tech/adoption sub-panel chair. Speak only for the tech/adoption sub-panel (andreessen, musk, nadella, pichai, jobs).
+  behavior_chair:
+    model: opus
+    role: behavior/execution sub-panel chair. Speak only for the behavior/execution sub-panel (voss, sinek, conrad).
+  chair:
+    model: opus
+    role: Neutral chair. Break ties between sub-panels on the merits.
+steps:
+- parallel:
+    agents:
+    - buffett
+    - dalio
+    - feynman
+    - andreessen
+    - musk
+    - nadella
+    - pichai
+    - jobs
+    - conrad
+    - sinek
+    - voss
+- single:
+    agent: macro_chair
+    instruction: 'Synthesize ONLY the macro/value sub-panel''s views (buffett, dalio, feynman); ignore the other panelists. Give the sub-panel''s call: buy-now, wait or dont-invest.'
+- single:
+    agent: tech_chair
+    instruction: 'Synthesize ONLY the tech/adoption sub-panel''s views (andreessen, musk, nadella, pichai, jobs); ignore the other panelists. Give the sub-panel''s call: buy-now, wait or dont-invest.'
+- single:
+    agent: behavior_chair
+    instruction: 'Synthesize ONLY the behavior/execution sub-panel''s views (voss, sinek, conrad); ignore the other panelists. Give the sub-panel''s call: buy-now, wait or dont-invest.'
+- vote:
+    agents:
+    - macro_chair
+    - tech_chair
+    - behavior_chair
+    options:
+    - buy-now
+    - wait
+    - dont-invest
+    method: confidence_weighted
+    tie_break: chair
+stop:
+  max_cost_usd: 10.0
