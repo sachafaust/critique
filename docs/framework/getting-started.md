@@ -4,20 +4,33 @@ This walks you from a fresh checkout to a real decision, a saved record and a re
 
 ## 1. Install
 
-The framework needs Python 3.9 or later.
+Use Python 3.10 or later (CI tests 3.10 and 3.11; 3.9 may work but isn't tested). The quickest
+way is the setup script, which picks a suitable Python, creates `.venv`, installs, and runs a
+free rehearsal to prove it works:
 
 ```bash
 git clone https://github.com/sachafaust/critique.git && cd critique
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -e .                      # gives you the critique-flow command
-# or, minimal: pip install pydantic pyyaml
-# SDKs, only needed for models you'll call with an API key:
-pip install anthropic openai google-generativeai
+./scripts/setup.sh            # add --skills to install /decision for Claude Code too
+source .venv/bin/activate     # in every new terminal
 ```
 
+By hand:
+
+```bash
+python3 -m venv .venv                 # on a Mac, prefer /opt/homebrew/bin/python3
+source .venv/bin/activate             # your prompt now starts with (.venv)
+python -m pip install --upgrade pip setuptools wheel
+python -m pip install -e .            # gives you the critique-flow command
+```
+
+Always install with `python -m pip` inside the activated `.venv`. A bare `pip3` in a new
+terminal is usually the Mac's built-in Python 3.9, which fails with "No module named
+'setuptools'" or "Permission denied: '/Library/Python'" (see
+[Troubleshooting](troubleshooting.md#installing)).
+
 Without `pip install -e .`, every `critique-flow …` below works as
-`python -m llm_critique.framework …` from the repo root.
+`python -m llm_critique.framework …` from the repo root, with only `pydantic` and `pyyaml`
+installed.
 
 ## 2. Check what's ready
 
@@ -104,9 +117,23 @@ critique-flow ui               # opens http://127.0.0.1:8765
 ```
 
 Every run is saved under `~/.critique/runs/<run_id>.json`. The app replays it step by step: who
-read whom, what each agent said, the vote tallies and the final ruling. See [The app](app.md).
+read whom, what each agent said, the vote tallies and the final ruling. [The app](app.md) walks
+through every screen: Ask, Library, the canvas editor, Replay, Runs, Sessions and Notebook.
 
-## 9. Make it yours
+## 9. Decide with /decision in Claude Code
+
+```bash
+critique-flow install-skill      # the /decision and decision-flow skills
+critique-flow profile --init     # optional: how you like decisions made
+```
+
+Start a new Claude Code session and type `/decision <your question>`. It picks a decision style
+(a council of advisors by default), plays each advisor in its own subagent with this session's
+access, can pause for you partway, and saves the run so the app replays it. Add `--engine` for
+real separate model calls on your login, or `--gateway` to go through your team's gateway. See
+[The /decision skill](decision-skill.md).
+
+## 10. Make it yours
 
 - Use a different panel: copy a built-in flow, change the `persona` fields, then run
   `critique-flow validate my-flow.yaml`. See [Writing flows](writing-flows.md).

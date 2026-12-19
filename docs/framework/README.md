@@ -29,7 +29,7 @@ reviewed and audited, exported as an OpenTelemetry trace, and backed up.
 | Know what a confidence of 0.91 actually means | [Reading a decision record](reading-results.md) |
 | Use your Claude Code / Codex login, API keys, or a new model | [Models, logins and keys](models-and-accounts.md) |
 | Look up a command or flag | [CLI reference](cli-reference.md) |
-| Use the browser app and replay runs | [The app](app.md) |
+| Use the browser app: every screen, from asking to replay and the Sessions dashboard | [The app](app.md) |
 | Make a decision with `/decision`: styles, your profile, checkpoints, delegation | [The /decision skill](decision-skill.md) |
 | Build and compare flows from Claude Code, Codex, pi or opencode | [The decision-flow skill](skill.md) |
 | Review decisions by session, audit them, send traces, back up | [Sessions, audit, telemetry and backups](audit-and-telemetry.md) |
@@ -41,6 +41,9 @@ What changed and when: [CHANGELOG](../../CHANGELOG.md).
 ## The shortest possible tour
 
 ```bash
+# set up: a Python 3.10+ .venv, install, and a free rehearsal
+./scripts/setup.sh && source .venv/bin/activate
+
 # what's available
 critique-flow list
 

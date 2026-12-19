@@ -16,6 +16,11 @@ All notable changes to this project. Dates are when the change landed on its bra
 - A global `--route account|key|gateway|off`.
 - `/decision` explains the ways to run: this session (host mode, the default), your login, your
   keys, or the gateway (`--gateway`, "use Bifrost").
+- `scripts/setup.sh`: a Python 3.10+ `.venv`, the install, `doctor` and a free rehearsal in one
+  command (`--minimal`, `--dev`, `--skills`). `AGENTS.md` (and `CLAUDE.md`) tell coding agents how
+  to set up, check, test and what not to touch.
+- Docs: install pitfalls on a Mac, a two-minute tour of the app, `/decision` in Getting started,
+  and an up-to-date documentation map.
 
 ### Fixed
 - CI tests run again: Python 3.9 is gone from GitHub's runners, and a framework test leaked an

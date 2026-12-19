@@ -9,7 +9,7 @@ back a decision you can inspect: a recommendation, a confidence, who decided, ea
 dissent and the cost, plus a replay of the whole conversation.
 
 ```bash
-pip install -e .
+./scripts/setup.sh && source .venv/bin/activate      # Python 3.10+ venv, install, rehearsal
 critique-flow doctor                                  # runs on your Claude Code / Codex login, or API keys
 echo "Should we raise prices 10%?" > q.txt
 critique-flow suggest -f q.txt                        # which decision method fits
@@ -34,6 +34,8 @@ critique-flow styles                 # the ways of deciding
 ```
 
 **→ [Decision flow documentation](docs/framework/README.md)** ·
+[The app](docs/framework/app.md) ·
+[AGENTS.md](AGENTS.md) for coding agents ·
 [Getting started](docs/framework/getting-started.md) ·
 [Cookbook](docs/framework/cookbook.md) ·
 [Examples](examples/README.md) ·

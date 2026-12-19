@@ -8,12 +8,14 @@ llm_critique/framework/
   spec.py                flow schema, loading, validation, estimates
   engine.py              RunContext, the blackboard, budgets, building the decision record
   primitives.py          single, sequential, parallel, synthesize, debate_judge, vote,
-                         peer_review, iterate_until (registered with @primitive)
+                         peer_review, iterate_until, checkpoint (registered with @primitive)
   prompts.py             system and user prompt assembly, the output contracts
   providers.py           anthropic, openai, openai_compatible, google, claude_code, codex, fake
   models.py, models.yaml model registry
   personas.py            loads llm_critique/personas/*.yaml
-  keys.py                keys files (names only, never printed)
+  keys.py                keys files and key commands (names only, never printed)
+  gateway.py             an OpenAI-compatible gateway (Bifrost...) as an opt-in route
+  profile.py, styles.py  decision profiles and decision styles (/decision)
   record.py              Contribution, VoteResult, RunResult
   runstore.py            ~/.critique/runs history
   session.py             which harness and session a run came from
@@ -24,7 +26,8 @@ llm_critique/framework/
   suggest.py, compare.py
   server.py, ui/         the local app
   flows/                 built-in flows
-  skill/decision-flow/   the Agent Skill (SKILL.md, references, launcher)
+  skill/decision/        the /decision skill
+  skill/decision-flow/   the decision-flow skill (SKILL.md, references, launcher)
 tests/framework/         offline tests (fake model, scripted providers, UI smoke)
 docs/framework/          this documentation
 examples/                example flows and the meta-synthesis script
@@ -33,11 +36,14 @@ examples/                example flows and the meta-synthesis script
 ## Tests
 
 ```bash
-python -m pytest tests/framework --noconftest --no-cov
+./scripts/setup.sh --dev     # once: pytest, pytest-cov and the linters
+python -m pytest tests/framework --confcutdir=tests/framework --no-cov -p no:cacheprovider
 ```
 
-`--noconftest` skips the root `tests/conftest.py`, which imports the older critique app and its
-dependencies. `--no-cov` is needed because `pytest.ini` adds coverage flags. Everything runs
+`--confcutdir` skips the root `tests/conftest.py`, which imports the older critique app and its
+dependencies, and keeps `tests/framework/conftest.py`, which puts the environment back after each
+test. `--no-cov` is needed because `pytest.ini` adds coverage flags. CI runs the whole suite,
+old tests included, on Python 3.10 and 3.11. Agents: see `AGENTS.md` at the repo root. Everything runs
 offline with the fake model and scripted providers:
 
 - **Engine and spec:** every primitive, budgets, the blackboard, record building.

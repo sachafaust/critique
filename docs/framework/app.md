@@ -10,6 +10,24 @@ same `~/.critique` folder as the CLI and the skill, so every run from any of the
 Stop it with Ctrl-C. To pick up new runs or code changes, restart it: stop the process and run
 `critique-flow ui` again.
 
+## A two-minute tour
+
+```bash
+critique-flow run --style frame-then-council -q "Should we rewrite billing this quarter?" --fake
+critique-flow ui
+```
+
+1. **Runs** lists the rehearsal you just made. Open it: the **Replay** shows the diagram lighting
+   up step by step beside the conversation, the 2x2 frame, a checkpoint card, and the decision
+   card at the end.
+2. Press play, or switch **Conversation** to **Stages** to see one card per step.
+3. On the decision card, accept the decision and set a review date. **Sessions** now shows it
+   under the session that made it.
+4. **Ask** a new question, pick a suggested flow and **Rehearse free**, or open it on the canvas
+   and change a persona.
+5. **Notebook** shows your decisions over time; **Insights** compares flows, decision styles and
+   models once you have a few runs (turn on rehearsals to include fake runs).
+
 ## Areas
 
 - **Ask.** Type the decision you face. The app suggests the flows that fit it best, each as a
