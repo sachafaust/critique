@@ -14,7 +14,15 @@ def _restore_environment():
     into later tests, including the original critique tests that decide which models are
     available from the environment.
     """
+    from llm_critique.framework import gateway
+
     saved = dict(os.environ)
+    for name in ("CRITIQUE_GATEWAY_URL", "CRITIQUE_GATEWAY_KEY"):
+        os.environ.pop(name, None)  # a gateway on this machine stays out of the tests
+    gateway.set_home(None)
+    gateway.reset()
     yield
     os.environ.clear()
     os.environ.update(saved)
+    gateway.set_home(None)  # the CLI sets it for --home
+    gateway.reset()

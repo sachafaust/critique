@@ -9,6 +9,7 @@ critique-flow [--home HOME] [--flows-dir DIR] [--models MODELS.yaml] <command> â
 | `--home` | `$CRITIQUE_HOME` or `~/.critique` | Data folder: runs, flows, keys, skill backups. |
 | `--flows-dir` | `HOME/flows` | Your flow library. |
 | `--models` | built-in `models.yaml` | Replace the model registry (see [Models](models-and-accounts.md#using-your-own-registry)). |
+| `--route` | `$CRITIQUE_ROUTE`, else `account` | `account`, `key`, `gateway` or `off`: how models are reached (see [Models](models-and-accounts.md)). |
 
 `FLOW` is a flow id (built-in or in your library) or a path to a `.yaml` file. Most commands take
 `--json`. Pass questions with `-f FILE` rather than `-q "â€¦"` to avoid shell quoting problems.
@@ -22,6 +23,7 @@ critique-flow [--home HOME] [--flows-dir DIR] [--models MODELS.yaml] <command> â
 | `schema` | `--json` | The flow JSON schema, primitives, personas and models. Use it when drafting flows. |
 | `styles` | `--profile P`, `--type KIND`, `--json` | The decision styles, the flow behind each, and which one your profile picks for a kind of decision. See [/decision](decision-skill.md#styles). |
 | `profile` | `--profile P`, `--init`, `--name NAME`, `--force`, `--json` | Shows the active decision profile and its fingerprint, or writes a starter to edit. |
+| `gateway` | `--init`, `--url URL`, `--name`, `--prefer`, `--force`, `--test MODEL`, `--json` | Your LLM gateway (Bifrost, LiteLLM...): what it serves, whether its key is ready, a test call. See [Through a gateway](models-and-accounts.md#through-a-gateway-bifrost-litellm). |
 | `doctor` | `--json` | Python, data folder, how each model would run (login, key, or missing), keys files read (names only), skill install, `engine_ready`. |
 
 ## Checking and running
@@ -86,7 +88,8 @@ checkpoint that has no answer yet.
 | --- | --- |
 | `CRITIQUE_HOME` | Data folder (default `~/.critique`). |
 | `CRITIQUE_PROFILE` | The decision profile to use: a name in `HOME/profiles/`, a path, or `none`. |
-| `CRITIQUE_ROUTE` | `account` (default), `key`, or `off`. See [Models](models-and-accounts.md). |
+| `CRITIQUE_ROUTE` | `account` (default), `key`, `gateway`, or `off`. See [Models](models-and-accounts.md). |
+| `CRITIQUE_GATEWAY_URL`, `CRITIQUE_GATEWAY_KEY` | A gateway without a gateway.yaml; `CRITIQUE_GATEWAY_TIMEOUT` per call. |
 | `CRITIQUE_CLAUDE_BIN`, `CRITIQUE_CODEX_BIN` | Paths to `claude` / `codex`. |
 | `CRITIQUE_CLI_TIMEOUT` | Seconds per login call (default 600). |
 | `CRITIQUE_KEYS` | Extra keys file or folder, or `off`. |

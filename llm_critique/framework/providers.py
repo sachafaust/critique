@@ -53,7 +53,13 @@ def _estimate_tokens(text: str) -> int:
 
 
 def _require_key(model: ModelSpec) -> str:
-    key = os.getenv(model.api_key_env or "")
+    from .gateway import GatewayError
+    from .keys import get_key
+
+    try:
+        key = get_key(model.api_key_env)
+    except GatewayError as exc:
+        raise ProviderError(str(exc)) from exc
     if not key:
         raise ProviderError(
             f"Model '{model.alias}' needs the environment variable {model.api_key_env}"
@@ -126,6 +132,82 @@ class OpenAIProvider:
             input_tokens=getattr(usage, "prompt_tokens", None) or _estimate_tokens(prompt),
             output_tokens=getattr(usage, "completion_tokens", None) or _estimate_tokens(text),
         )
+
+
+class GatewayProvider:
+    """Any model, through an OpenAI-compatible gateway such as Bifrost (HOME/gateway.yaml).
+
+    Uses only the standard library, so a gateway needs no provider SDK installed.
+    """
+
+    async def complete(self, model, system, prompt, temperature, max_tokens):
+        from .gateway import GatewayError, load
+
+        try:
+            gateway = load()
+            if gateway is None:
+                raise GatewayError("No gateway is configured (see `critique-flow gateway --init`)")
+            model_id = gateway.model_id(model)
+            if not model_id:
+                raise GatewayError(f"{gateway.label()} doesn't serve '{model.alias}' "
+                                   "(set it under models: in gateway.yaml)")
+            api_key, extra = gateway.request_headers(gateway.key())
+        except GatewayError as exc:
+            raise ProviderError(str(exc)) from exc
+        body = {
+            "model": model_id,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": prompt},
+            ],
+            "max_tokens": max_tokens,
+        }
+        if temperature is not None and model.supports_temperature:
+            body["temperature"] = temperature
+        headers = {"Content-Type": "application/json", "Authorization": f"Bearer {api_key}",
+                   **extra}
+        data = await asyncio.to_thread(_post_json, gateway.url + "/chat/completions", body,
+                                       headers, f"{gateway.label()} ({gateway.host()})", model_id)
+        try:
+            text = data["choices"][0]["message"].get("content") or ""
+        except (KeyError, IndexError, TypeError, AttributeError) as exc:
+            raise ProviderError(f"{gateway.label()} sent an answer without choices for "
+                                f"{model_id}") from exc
+        if isinstance(text, list):  # some gateways return content parts
+            text = "".join(part.get("text", "") for part in text if isinstance(part, dict))
+        usage = data.get("usage") or {}
+        return Completion(
+            text=text,
+            input_tokens=usage.get("prompt_tokens") or _estimate_tokens(prompt),
+            output_tokens=usage.get("completion_tokens") or _estimate_tokens(text),
+        )
+
+
+GATEWAY_TIMEOUT_S = float(os.getenv("CRITIQUE_GATEWAY_TIMEOUT", "600"))
+
+
+def _post_json(url: str, body: Dict, headers: Dict[str, str], who: str, model_id: str) -> Dict:
+    import json as _json
+    import urllib.error
+    import urllib.request
+
+    request = urllib.request.Request(url, data=_json.dumps(body).encode("utf-8"),
+                                     headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(request, timeout=GATEWAY_TIMEOUT_S) as response:
+            return _json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", "replace")[:300] if exc.fp else ""
+        raise ProviderError(f"{who} refused {model_id}: HTTP {exc.code} {detail}".strip()) from exc
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        raise ProviderError(f"Couldn't reach {who} for {model_id}: {exc}") from exc
+
+
+def provider_for(model: ModelSpec, providers: Dict[str, "Provider"]) -> "Provider":
+    """The provider that makes this call: the gateway when the model routes there."""
+    if model.provider not in ("fake", "host") and model.route() == "gateway":
+        return providers.get("gateway") or GatewayProvider()
+    return providers[model.provider]
 
 
 class GoogleProvider:
@@ -429,6 +511,7 @@ _PROVIDER_CLASSES = {
     "fake": FakeProvider,
     "claude_code": ClaudeCodeProvider,
     "codex": CodexProvider,
+    "gateway": GatewayProvider,
 }
 
 

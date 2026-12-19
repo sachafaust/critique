@@ -8,6 +8,7 @@
   critique-flow compare A,B -q "question"  run several flows on one question
   critique-flow styles                     decision styles (council, frame, stress) and their flows
   critique-flow profile [--init]           your decision profile, told to every agent
+  critique-flow gateway [--init|--test M]  your LLM gateway (Bifrost, LiteLLM...)
   critique-flow plan FLOW -f q.txt         host mode: the next calls for you to answer
   critique-flow record FLOW -f q.txt       host mode: the decision record from your answers
   critique-flow save FILE                  validate a flow and add it to your library
@@ -35,6 +36,7 @@ Exit codes: 0 ok, 2 invalid flow or input, 3 stopped by the budget or call limit
 from __future__ import annotations
 
 import argparse
+import asyncio
 import importlib.util
 import json
 import os
@@ -47,7 +49,7 @@ from typing import Any, Dict, List, Optional
 from .compare import compare_flows_sync, summary_rows
 from .engine import run_flow_sync
 from .keys import load_keys
-from .models import ROUTE_LABELS, ModelRegistry, cli_path, route_preference
+from .models import ROUTES, ModelRegistry, cli_path, route_label, route_preference
 from .personas import PersonaLibrary
 from .primitives import REGISTRY
 from .record import Event
@@ -305,6 +307,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--home", help="data folder (default: $CRITIQUE_HOME or ~/.critique)")
     parser.add_argument("--flows-dir", help="directory for your own flows (default: HOME/flows)")
     parser.add_argument("--models", help="path to a models.yaml (default: built-in)")
+    parser.add_argument("--route", choices=ROUTES,
+                        help="how models are reached: account (your logins, then keys), key, "
+                             "gateway (everything through HOME/gateway.yaml, only when chosen), "
+                             "or off. Default: $CRITIQUE_ROUTE, else account")
     sub = parser.add_subparsers(dest="command", required=True)
 
     sub.add_parser("list", help="list flows, personas, models and primitives").add_argument(
@@ -360,6 +366,18 @@ def build_parser() -> argparse.ArgumentParser:
     sty.add_argument("--profile", help="decision profile whose defaults to show")
     sty.add_argument("--type", dest="decision_type", help="show the style picked for this kind")
     sty.add_argument("--json", action="store_true", help="print JSON")
+
+    gw = sub.add_parser("gateway",
+                        help="your LLM gateway (Bifrost, LiteLLM...): show, set up, test")
+    gw.add_argument("--init", action="store_true", help="write a starter HOME/gateway.yaml")
+    gw.add_argument("--url", help="with --init: the gateway's OpenAI-compatible base URL")
+    gw.add_argument("--name", default="bifrost", help="with --init: a name for it")
+    gw.add_argument("--prefer", action="store_true",
+                    help="with --init: send every model through it by default")
+    gw.add_argument("--force", action="store_true", help="with --init: replace an existing file")
+    gw.add_argument("--test", metavar="MODEL",
+                    help="make one short call to MODEL (an alias) through the gateway")
+    gw.add_argument("--json", action="store_true", help="print JSON")
 
     prof = sub.add_parser("profile", help="show your decision profile, or --init a starter")
     prof.add_argument("--profile", help="a name or .yaml path (default: the active profile)")
@@ -511,10 +529,17 @@ def _cmd_estimate(args, store, registry, personas) -> int:
     info["flow"] = flow.spec.id
     info["style"] = style["style"] if style else None
     info["budget_usd"] = args.budget if args.budget is not None else info["cap_usd"]
+    gateway_host = None
+    if "gateway" in info["routes"].values():
+        from .gateway import active
+
+        gw = active()
+        gateway_host = f"gateway:{gw.host()}" if gw else "gateway"
     info["sends_question_to"] = sorted({
         {"claude_code": "anthropic", "codex": "openai"}.get(p, p)
-        for p in info["providers"] if p not in ("fake", "host")
-    })
+        for p in {registry.get(a).provider for a, r in info["routes"].items() if r != "gateway"}
+        if p not in ("fake", "host")
+    } | ({gateway_host} if gateway_host else set()))
     if args.json:
         _emit(info)
         return 0
@@ -525,7 +550,7 @@ def _cmd_estimate(args, store, registry, personas) -> int:
           + f", capped at ${info['budget_usd']:.2f}")
     print("Models: " + ", ".join(f"{a} -> {m}" for a, m in info["agent_models"].items()))
     for alias, route in info["routes"].items():
-        print(f"  {alias}: " + (f"via {ROUTE_LABELS.get(route, route)}" if route else "no route"))
+        print(f"  {alias}: " + (f"via {route_label(route) or route}" if route else "no route"))
     if info["missing_keys"]:
         print("Missing keys: " + ", ".join(info["missing_keys"]))
     return 0
@@ -758,6 +783,18 @@ def doctor_report(store: FlowStore, registry: ModelRegistry, runs: RunStore,
         except (ImportError, ValueError):
             return False
 
+    from . import gateway as gateway_module
+    from .keys import key_commands, key_commands_path
+
+    key_cmds = key_commands()
+    gateway_info: Optional[Dict[str, Any]] = None
+    try:
+        gw = gateway_module.load()
+        if gw is not None:
+            gateway_info = gw.summary()
+            gateway_info["serves"] = gateway_module.served(gw, registry.all())
+    except gateway_module.GatewayError as exc:
+        gateway_info = {"error": str(exc)}
     models = []
     for m in registry.all():
         route = m.route()
@@ -766,7 +803,8 @@ def doctor_report(store: FlowStore, registry: ModelRegistry, runs: RunStore,
         models.append({
             "alias": m.alias, "provider": m.provider, "api_key_env": m.api_key_env,
             "key_present": bool(m.api_key_env and os.getenv(m.api_key_env)),
-            "route": route, "via": ROUTE_LABELS.get(route or "", None),
+            "key_command": bool(m.api_key_env and m.api_key_env in key_cmds),
+            "route": route, "via": route_label(route),
             "sdk_package": SDK_MODULES.get(m.provider), "sdk_installed": sdk_ok,
             "ready": route is not None and sdk_ok,
         })
@@ -793,12 +831,88 @@ def doctor_report(store: FlowStore, registry: ModelRegistry, runs: RunStore,
         "engine_ready": any(m["ready"] for m in live),
         "accounts": {name: cli_path(name) for name in ("claude", "codex")},
         "route_preference": route_preference(),
+        "gateway": gateway_info,
+        "key_commands": {"file": str(key_commands_path()), "names": sorted(key_cmds)},
         "keys_files": keys_report or [],
         "ready_models": [m["alias"] for m in live if m["ready"]],
         "host_mode_ready": True,
         "skill": skills,
         "note": "API keys are reported as present or not; their values are never read.",
     }
+
+
+def _cmd_gateway(args, registry) -> int:
+    from . import gateway as gateway_module
+    from .providers import GatewayProvider, ProviderError
+
+    if args.init:
+        try:
+            path = gateway_module.write_starter(
+                url=args.url or "https://bifrost.example.com/v1", name=args.name,
+                prefer=args.prefer, force=args.force)
+        except (gateway_module.GatewayError, ValueError) as exc:
+            print(str(exc), file=sys.stderr)
+            return EXIT_INVALID
+        if args.json:
+            _emit({"written": str(path)})
+        else:
+            print(f"Wrote {path}. Set its url and how to get the key, then run "
+                  "`critique-flow gateway --test haiku`.")
+        return 0
+    try:
+        gw = gateway_module.load()
+    except gateway_module.GatewayError as exc:
+        print(f"Gateway problem: {exc}", file=sys.stderr)
+        return EXIT_INVALID
+    if gw is None:
+        message = ("No gateway configured. `critique-flow gateway --init --url URL` writes "
+                   f"{gateway_module.path_for()}, or set CRITIQUE_GATEWAY_URL and "
+                   "CRITIQUE_GATEWAY_KEY.")
+        if args.json:
+            _emit({"gateway": None, "message": message})
+        else:
+            print(message)
+        return 0
+    info = gw.summary()
+    info["route_preference"] = route_preference()
+    info["serves"] = gateway_module.served(gw, registry.all())
+    if args.test:
+        try:
+            model = registry.get(args.test)
+        except KeyError as exc:
+            print(str(exc).strip("'\""), file=sys.stderr)
+            return EXIT_INVALID
+        started = time.perf_counter()
+        try:
+            completion = asyncio.run(GatewayProvider().complete(
+                model, "You are a connection test.", "Reply with the single word: ready",
+                None, 16))
+            info["test"] = {"ok": True, "model": args.test, "gateway_model": gw.model_id(model),
+                            "ms": int((time.perf_counter() - started) * 1000),
+                            "reply": completion.text.strip()[:80],
+                            "tokens": [completion.input_tokens, completion.output_tokens]}
+        except ProviderError as exc:
+            info["test"] = {"ok": False, "model": args.test, "error": str(exc)}
+    if args.json:
+        _emit(info)
+        return 0 if not args.test or info["test"]["ok"] else EXIT_MISSING_KEY
+    print(f"{gw.name}: {gw.url} (from {gw.source})")
+    key_state = ("ready" if info["key_ready"] else
+                 f"missing: set {gw.key_env} or key_cmd" if gw.key_env else "missing")
+    print(f"Key: {key_state}" + (f", from {info['key_from']}" if info["key_from"] else "")
+          + f"; sent as {gw.header}")
+    print("Used: " + ("yes, for every model" if info["route_preference"] == "gateway"
+                      else "no, off until you choose it (--route gateway or "
+                           "CRITIQUE_ROUTE=gateway)"))
+    for alias, name in info["serves"].items():
+        print(f"  {alias:<14} {name or 'not served'}")
+    test = info.get("test")
+    if test and test["ok"]:
+        print(f"Test: {test['gateway_model']} answered \"{test['reply']}\" in {test['ms']} ms")
+    elif test:
+        print(f"Test failed: {test['error']}", file=sys.stderr)
+        return EXIT_MISSING_KEY
+    return 0
 
 
 def _cmd_doctor(args, store, registry, runs, keys_report=None) -> int:
@@ -813,6 +927,18 @@ def _cmd_doctor(args, store, registry, runs, keys_report=None) -> int:
     for item in report["keys_files"]:
         names = ", ".join(item["loaded"]) or "nothing new"
         print(f"Keys file {item['source']}: loaded {names}")
+    if report["key_commands"]["names"]:
+        print(f"Key commands ({report['key_commands']['file']}): "
+              + ", ".join(report["key_commands"]["names"]) + " (run when a call needs them)")
+    gw = report.get("gateway")
+    if gw and gw.get("error"):
+        print(f"Gateway problem: {gw['error']}")
+    elif gw:
+        key = ("key ready" if gw["key_ready"] else "no key yet")
+        print(f"Gateway: {gw['name']} at {gw['url']} ({key}"
+              + (", in use" if report["route_preference"] == "gateway" else
+                 ", off until you pass --route gateway") + ")")
+    print(f"Route preference: {report['route_preference']}")
     for m in report["models"]:
         if m["provider"] in ("fake", "host"):
             continue
@@ -1169,6 +1295,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         return _cmd_install_skill(args)
     home = critique_home(args.home)
     args.home_dir = home
+    if getattr(args, "route", None):
+        os.environ["CRITIQUE_ROUTE"] = args.route
+    from . import gateway as gateway_module
+
+    gateway_module.set_home(home)
     if args.command == "styles":
         return _cmd_styles(args)
     if args.command == "profile":
@@ -1179,6 +1310,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     store = FlowStore(args.flows_dir or home / "flows")
     runs = RunStore(home)
 
+    if args.command == "gateway":
+        return _cmd_gateway(args, registry)
     if args.command == "list":
         return _cmd_list(args, store, registry, personas)
     if args.command == "validate":

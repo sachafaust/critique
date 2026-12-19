@@ -1,7 +1,7 @@
 ---
 name: decision
 description: Makes a decision with the user in a chosen decision style (quick, council of advisors, blind council, eigenquestion frame, frame then council, stress test), backed by critique. Independent advisors are played by separate subagents, a chair writes the call with dissent kept visible, the user's decision profile shapes every agent, and the run is saved for replay and review. Use when the user types /decision, asks for help deciding, wants a council or panel of advisors on a choice, wants to find the real question behind a stuck decision (eigenquestion), or wants to stress-test or pre-mortem a decision before committing. To build, edit or compare flows themselves, use decision-flow instead.
-compatibility: Works in Claude Code (primary), Codex, pi and opencode. Needs the critique-flow command or this skill's scripts/critique-flow launcher. Host mode (the default) needs no keys or network; engine mode needs a signed-in claude or codex command, or API keys.
+compatibility: Works in Claude Code (primary), Codex, pi and opencode. Needs the critique-flow command or this skill's scripts/critique-flow launcher. Host mode (the default) needs no keys or network; engine mode needs a signed-in claude or codex command, API keys (or a vault command per key), or a gateway such as Bifrost.
 metadata:
   version: "0.1"
   source: https://github.com/sachafaust/critique
@@ -15,7 +15,8 @@ critique runs the style as a flow and keeps the record.
 
 Usage: `/decision [style] <question>`, for example `/decision should we rewrite billing?`,
 `/decision frame: why does planning keep stalling?`, `/decision stress our plan to move to
-weekly releases`, `/decision council-blind --engine pick a vector database`.
+weekly releases`, `/decision council-blind --engine pick a vector database`, `/decision council-vendors --gateway
+pick a vector database` (through Bifrost or another gateway).
 
 ## Running the command
 
@@ -93,14 +94,30 @@ Be honest with CONFIDENCE and SCORE in every answer: loops stop when scores pass
 so inflated numbers end the review early. `references/host-loop.md` has the details and the
 answer format.
 
-## 4. Engine mode (opt-in)
+## 4. Engine mode (opt-in): other models, your login, keys or a gateway
 
-Use engine mode only when the user asks (`--engine`, "use other models") or the style needs it
-(`council-vendors`). It sends `q.md` to other model vendors, so first check `q.md` holds nothing
-private, and tell the user which vendors get it. Then `critique-flow estimate --style <style>
---json`, give them the calls and rough cost, and wait for their yes before
-`critique-flow run --style <style> -f q.md --budget <agreed cap> --json`. Checkpoints don't
-pause in engine mode; if the user wants to steer between stages, stay in host mode.
+Host mode (above) is the default: this session's model plays every agent, with this session's
+access. Use engine mode only when the user asks (`--engine`, "use other models", "use Bifrost",
+"use the gateway", "use my API keys") or the style needs it (`council-vendors`). Then each agent
+is a separate model call, reached one of these ways:
+
+| The user says | Add | Calls go through |
+| --- | --- | --- |
+| `--engine`, "use other models" | nothing | their Claude Code / Codex login, then API keys (`doctor` shows which) |
+| "use my keys", "use the API" | `--route key` | API keys: the environment, a keys file, or `HOME/key-commands.yaml` (a vault command per key) |
+| "use Bifrost", "use the gateway", `--gateway` | `--route gateway` | the gateway in `HOME/gateway.yaml` (Bifrost or any OpenAI-compatible gateway), with its virtual key |
+
+The gateway is never used unless the user chooses it (or their gateway.yaml says
+`prefer: true`). If they ask for it and `critique-flow gateway --json` shows none, tell them
+`critique-flow gateway --init --url <their gateway's /v1 URL>` writes one to fill in, and stay in
+host mode meanwhile. Never write their gateway URL or key into a file yourself.
+
+Engine mode sends `q.md` out of this session (to model vendors, or to the gateway), so first
+check `q.md` holds nothing private, and tell the user where it goes: `critique-flow [--route R]
+estimate --style <style> --json` gives the calls, rough cost and `sends_question_to`. Wait for
+their yes, then `critique-flow [--route R] run --style <style> -f q.md --budget <agreed cap>
+--json`. Checkpoints don't pause in engine mode; if the user wants to steer between stages, stay
+in host mode.
 
 ## 5. Report
 

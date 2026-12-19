@@ -13,7 +13,7 @@ from .models import ModelRegistry
 from .personas import PersonaLibrary
 from .primitives import ParsedStep, run_steps
 from .prompts import system_prompt, user_prompt
-from .providers import Provider, default_providers
+from .providers import Provider, default_providers, provider_for
 from .record import (
     Checkpoint,
     Contribution,
@@ -254,7 +254,7 @@ class RunContext:
         )
         started = time.perf_counter()
         try:
-            provider = self.providers[model.provider]
+            provider = provider_for(model, self.providers)
             CURRENT_CALL.set(contribution)
             async with self.semaphore:
                 completion = await provider.complete(

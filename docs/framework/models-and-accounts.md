@@ -82,10 +82,13 @@ critique-flow run design-debate -f q.txt --model codex
 All agents then share one vendor, so expect less independent dissent (see
 [Reading a decision record](reading-results.md#agreement-on-one-model-is-correlated-evidence)).
 
+`--route account|key|gateway|off` before the command does the same for one run.
+
 | Variable | Effect |
 | --- | --- |
 | `CRITIQUE_ROUTE=account` (default) | Use the login when the command is installed, otherwise the key. |
 | `CRITIQUE_ROUTE=key` | Use the key when set, otherwise the login. |
+| `CRITIQUE_ROUTE=gateway` | Everything through your gateway (see [Through a gateway](#through-a-gateway-bifrost-litellm)). |
 | `CRITIQUE_ROUTE=off` | Keys only. |
 | `CRITIQUE_CLAUDE_BIN`, `CRITIQUE_CODEX_BIN` | Paths to the commands when they aren't on PATH. |
 | `CRITIQUE_CLI_TIMEOUT` | Time limit per call in seconds (default 600). |
@@ -109,10 +112,55 @@ Only names ending in `_API_KEY`, or named in models.yaml, are loaded, so a keys 
 change `PATH`. Keys loaded from files are not passed on to `claude` or `codex`, so those keep
 using your login. `CRITIQUE_KEYS=off` turns keys files off.
 
+### Keys kept in a vault
+
+If your keys live in Vault, 1Password or a keychain, list a command per key in
+`~/.critique/key-commands.yaml`:
+
+```yaml
+ANTHROPIC_API_KEY: vault kv get -field=api_key secret/llm/anthropic
+OPENAI_API_KEY: op read op://Work/OpenAI/credential
+GOOGLE_API_KEY: security find-generic-password -s gemini -w
+```
+
+A command runs only when a call needs its key, once per run, without a shell (so no pipes), with
+a 30-second limit. Its output is never printed or saved, and a failing command reports only its
+exit code. Only names ending in `_KEY` are read. `doctor` lists the names that have a command.
+
 Never put keys in flows, commands or the app. The app never accepts keys from the browser.
 `doctor` reports which keys files it read and which names it found, never the values.
 
+## Through a gateway (Bifrost, LiteLLM...)
+
+If your team reaches models through one OpenAI-compatible gateway, such as
+[Bifrost](https://github.com/maximhq/bifrost), every model can go through it with the gateway's
+key instead of a key per provider. The gateway is **off unless you choose it**.
+
+```bash
+critique-flow gateway --init --url https://bifrost.example.com/v1   # writes ~/.critique/gateway.yaml
+critique-flow gateway                                                # what it serves, key ready?
+critique-flow gateway --test haiku                                   # one short real call
+critique-flow --route gateway run design-debate -f q.txt             # use it for this run
+```
+
+`gateway.yaml`:
+
+| Field | Meaning |
+| --- | --- |
+| `url` | The gateway's OpenAI-compatible base URL. Calls go to `<url>/chat/completions`. For Bifrost, `https://<host>/v1`. |
+| `key_env` | The variable holding its key (default `CRITIQUE_GATEWAY_KEY`). For Bifrost, a virtual key. |
+| `key_cmd` | Or a command that prints the key: `vault kv get -field=virtual_key secret/llm/bifrost`. |
+| `header` | How the key is sent: `authorization` (Bearer; default, works with Bifrost virtual keys), `x-bf-vk` (Bifrost's own header) or `x-api-key`. |
+| `prefer` | `true` makes the gateway the default route. Default `false`: used only with `--route gateway` or `CRITIQUE_ROUTE=gateway`. |
+| `prefixes` | How the gateway names each provider's models, as `<prefix>/<model id>`. Defaults: `anthropic`, `openai`, `gemini` (Google), `xai`. Use `bedrock` or `vertex` if that's how yours reaches a vendor. |
+| `models` | Exact names for particular aliases, e.g. `sonnet: anthropic/claude-sonnet-5-5`; an empty value means the gateway doesn't serve it. |
+
+For a quick try without a file, set `CRITIQUE_GATEWAY_URL` and `CRITIQUE_GATEWAY_KEY`. The
+gateway needs no provider SDK: calls use Python's standard library, and respect `HTTPS_PROXY`.
+`CRITIQUE_GATEWAY_TIMEOUT` sets the limit per call (default 600 seconds). The cost in the record
+uses the registry's list prices; your gateway's own accounting is the real figure.
+
 ## What leaves your machine
 
-Only the calls to the model providers each agent is routed to. `estimate --json` lists them as
-`sends_question_to`. Runs, flows and history stay under `~/.critique`.
+Only the calls to the model providers, or the gateway, each agent is routed to. `estimate --json`
+lists them as `sends_question_to` (a gateway shows as `gateway:<host>`). Runs, flows and history stay under `~/.critique`.

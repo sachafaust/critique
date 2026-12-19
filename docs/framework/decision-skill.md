@@ -160,5 +160,9 @@ critique-flow record --style frame-then-council -f q.md --answers answers.md --j
 ```
 
 Add `--engine` to `/decision` (or run `critique-flow run --style ...`) for engine mode, where each
-agent is an independent model call through your login or API keys. The skill shows the estimate
-and waits for your yes first.
+agent is an independent model call through your login or API keys. Say "use my keys" for keys
+(including keys fetched from a vault, see [Keys kept in a vault](models-and-accounts.md#keys-kept-in-a-vault)),
+or `--gateway` / "use Bifrost" to send every call through your gateway
+(see [Through a gateway](models-and-accounts.md#through-a-gateway-bifrost-litellm)). The gateway is
+never used unless you ask. The skill shows the estimate, including where the question goes, and
+waits for your yes first.

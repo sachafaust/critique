@@ -2,6 +2,25 @@
 
 All notable changes to this project. Dates are when the change landed on its branch.
 
+## Unreleased: gateways (Bifrost) and keys from a vault (2026-12-19)
+
+### Added
+- **Gateways.** `HOME/gateway.yaml` (or `CRITIQUE_GATEWAY_URL` and `CRITIQUE_GATEWAY_KEY`) points
+  at an OpenAI-compatible gateway such as Bifrost. Every model can go through it, named
+  `<provider>/<model>`, with the gateway's key sent as a Bearer token, `x-bf-vk` or `x-api-key`.
+  It is off unless chosen: `--route gateway`, `CRITIQUE_ROUTE=gateway`, or `prefer: true`.
+  `critique-flow gateway [--init] [--test MODEL]`; `doctor` and `estimate` show it, and
+  `sends_question_to` names the gateway's host. No provider SDK needed.
+- **Keys from a vault.** `HOME/key-commands.yaml` maps a key's name to a command that prints it
+  (Vault, 1Password, a keychain). It runs only when a call needs the key, once per run.
+- A global `--route account|key|gateway|off`.
+- `/decision` explains the ways to run: this session (host mode, the default), your login, your
+  keys, or the gateway (`--gateway`, "use Bifrost").
+
+### Fixed
+- CI tests run again: Python 3.9 is gone from GitHub's runners, and a framework test leaked an
+  API key into the original persona tests.
+
 ## Unreleased: the /decision skill, styles, profiles and checkpoints (2026-12-18)
 
 ### Added

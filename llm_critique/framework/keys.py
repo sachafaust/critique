@@ -14,6 +14,11 @@ ANTHROPIC_API_KEY.txt) whose content is the key.
 
 Only names that look like keys are loaded (ending in _API_KEY, or named by a model in
 models.yaml), so a keys file can't change PATH or other settings. Values are never printed.
+
+Keys kept in a vault: HOME/key-commands.yaml maps a key's name to a command that prints it,
+for example `ANTHROPIC_API_KEY: vault kv get -field=api_key secret/llm/anthropic` or
+`OPENAI_API_KEY: op read op://Work/OpenAI/credential`. The command runs only when a call needs
+the key, once per run, without a shell; its output is never printed.
 """
 
 from __future__ import annotations
@@ -124,3 +129,55 @@ def load_keys(
                     LOADED_FROM_FILES.add(name)
         report.append({"source": str(location), "loaded": sorted(loaded)})
     return report
+
+
+# ── keys from commands (a vault, 1Password, a keychain) ──────────────────────────────────────
+
+KEY_COMMANDS_FILE = "key-commands.yaml"
+
+
+def key_commands_path() -> Path:
+    from .gateway import _home
+
+    return _home() / KEY_COMMANDS_FILE
+
+
+def key_commands() -> Dict[str, str]:
+    """NAME -> command from HOME/key-commands.yaml (names must look like keys)."""
+    import yaml
+
+    path = key_commands_path()
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except (OSError, UnicodeDecodeError):
+        return {}
+    except yaml.YAMLError:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(name): str(cmd) for name, cmd in data.items()
+            if cmd and NAME.match(str(name)) and str(name).endswith("_KEY")}
+
+
+def key_present(name: Optional[str]) -> bool:
+    """True when the key is in the environment or a command can fetch it."""
+    if not name:
+        return False
+    return bool(os.getenv(name)) or name in key_commands()
+
+
+def get_key(name: Optional[str]) -> Optional[str]:
+    """The key's value: the environment first, then its command (which then sets it)."""
+    if not name:
+        return None
+    if os.getenv(name):
+        return os.environ[name]
+    command = key_commands().get(name)
+    if not command:
+        return None
+    from .gateway import run_key_command
+
+    value = run_key_command(command, name)
+    os.environ[name] = value
+    LOADED_FROM_FILES.add(name)  # keep it away from claude/codex, which use your login
+    return value

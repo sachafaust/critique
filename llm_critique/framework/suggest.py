@@ -16,7 +16,7 @@ import yaml
 from .models import ModelRegistry
 from .personas import PersonaLibrary
 from .primitives import REGISTRY
-from .providers import Provider
+from .providers import Provider, provider_for
 from .spec import FlowStore, estimate, to_yaml, validate_flow
 
 STOPWORDS = set(
@@ -198,7 +198,7 @@ async def draft_flow(
         return {"ok": False, "reason": "no_model",
                 "errors": ["No model with an API key is available to draft a flow."]}
     model = registry.get(alias)
-    provider = providers[model.provider]
+    provider = provider_for(model, providers)
     system = _draft_system(registry, personas)
     parts = [f"Decision: {question.strip()}"]
     if current:
